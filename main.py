@@ -475,7 +475,7 @@ if github_headers():
 else:
     st.caption("☁️ Automatyczny zapis kuponów wymaga konfiguracji tokena GitHub.")
 
-with st.expander("🎟️ Twoje kupony", expanded=true):
+with st.expander("🎟️ Twoje kupony", expanded=True):
     st.subheader("🎟️ Twoje kupony")
     sel_col, new_col = st.columns([3, 2])
     with sel_col:
@@ -499,9 +499,9 @@ with st.expander("🎟️ Twoje kupony", expanded=true):
 
 st.caption(f"Pracujesz teraz na: **{st.session_state.active_coupon}**")
 
-with st.expander("📷 OCR — wczytaj screenshot kuponu", expanded=false):
+with st.expander("📷 OCR — wczytaj screenshot kuponu", expanded=False):
     st.subheader("📷 OCR — wczytaj screenshot kuponu")
-    st.write("Dodaj screenshot z Betclic. OCR odczyta tekst, a Ty sprawdzisz i poprawisz nazwiska, rynki oraz linie przed dodaniem selekcji.")
+    st.write("Dodaj screenshot z Betclic. OCR automatycznie rozpozna i doda czytelne selekcje do aktywnego kuponu.")
     uploaded = st.file_uploader("Wybierz screenshot", type=["png","jpg","jpeg","webp"], key="ocr_upload")
     if uploaded:
         if st.button("🔎 Odczytaj i automatycznie dodaj typy", use_container_width=True):
@@ -546,7 +546,7 @@ with st.expander("📷 OCR — wczytaj screenshot kuponu", expanded=false):
 
 
 st.divider()
-with st.expander("➕ Dodaj selekcję", expanded=true):
+with st.expander("➕ Dodaj selekcję", expanded=True):
     st.subheader("➕ Dodaj selekcję")
     with st.form("add_pick", clear_on_submit=True):
         a,b = st.columns(2)
@@ -572,7 +572,7 @@ if uploaded:
 
 all_picks = st.session_state.picks
 picks = [p for p in all_picks if p.get("coupon", "Kupon 1") == st.session_state.active_coupon]
-with st.expander("📋 Selekcje — aktywny kupon", expanded=true):
+with st.expander("📋 Selekcje — aktywny kupon", expanded=True):
     st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
     st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
     st.divider()
@@ -597,7 +597,7 @@ with st.expander("📋 Selekcje — aktywny kupon", expanded=true):
 
 
 st.divider()
-with st.expander("💾 Kopia zapasowa", expanded=false):
+with st.expander("💾 Kopia zapasowa", expanded=False):
     st.subheader("💾 Kopia zapasowa")
     st.caption("Kupony są automatycznie zapisywane w GitHub. JSON pozostaje dodatkową kopią zapasową.")
     if not github_headers():
