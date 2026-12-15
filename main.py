@@ -199,7 +199,9 @@ def update_picks_from_live():
         candidates = live_players.get(normalize_player_name(pick.get("player")), [])
         if pick.get("team"):
             team_code = str(pick["team"]).strip().upper()
-            candidates = [p for p in candidates if p["team"].upper() == team_code]
+            team_matches = [p for p in candidates if p["team"].upper() == team_code]
+            if team_matches:
+                candidates = team_matches
         if len(candidates) != 1:
             continue
         player_data = candidates[0]
