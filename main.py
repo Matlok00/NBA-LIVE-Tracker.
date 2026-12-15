@@ -54,6 +54,15 @@ div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-ra
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 
 div[data-testid="stExpander"] {background:rgba(22,10,32,.55);border:1px solid #48265f;border-radius:14px}
+[class*="st-key-picks_section"] div[data-testid="stExpander"] {
+  border:2px solid #a85be8!important;
+  border-radius:18px!important;
+  box-shadow:0 0 0 1px rgba(168,91,232,.16),0 8px 24px rgba(0,0,0,.22)!important;
+  padding:4px!important;
+}
+[class*="st-key-picks_section"] div[data-testid="stExpander"] details summary {
+  padding:10px 8px!important;
+}
 div[data-testid="stExpander"] details summary {font-weight:800;color:#ead8ff}
 hr {border-color:#48265f}
 </style>
@@ -319,7 +328,10 @@ def pace_assessment(p):
         if "PRZERWA" in clock.upper():
             elapsed = 0.5
         else:
-            return "W TRAKCIE", "#b56cff", progress
+            # Without a trustworthy game clock, don't pretend that the prop is simply "in progress".
+            if current == 0:
+                return "BRAK POSTĘPU", "#ffbd4a", progress
+            return "TEMPO NIEZNANE", "#ffbd4a", progress
     else:
         period_label = match.group(1).upper()
         remaining = int(match.group(2)) * 60 + int(match.group(3))
@@ -575,28 +587,29 @@ if uploaded:
 
 all_picks = st.session_state.picks
 picks = [p for p in all_picks if p.get("coupon", "Kupon 1") == st.session_state.active_coupon]
-with st.expander("📋 Selekcje — aktywny kupon", expanded=True):
-    st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
-    st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
-    st.divider()
-    left,right = st.columns([3,1])
-    left.subheader("Twoje selekcje")
-    if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not picks):
-        st.session_state.picks=[p for p in st.session_state.picks if p.get("coupon", "Kupon 1") != st.session_state.active_coupon]
-        persist_data()
-        st.rerun()
+with st.container(key="picks_section"):
+    with st.expander("📋 Selekcje — aktywny kupon", expanded=True):
+        st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
+        st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
+        st.divider()
+        left,right = st.columns([3,1])
+        left.subheader("Twoje selekcje")
+        if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not picks):
+            st.session_state.picks=[p for p in st.session_state.picks if p.get("coupon", "Kupon 1") != st.session_state.active_coupon]
+            persist_data()
+            st.rerun()
 
-    if not picks:
-        st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
-    else:
-        visible_picks = [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]
-        # Dwie karty w rzędzie na telefonie i większych ekranach.
-        for row_start in range(0, len(visible_picks), 2):
-            with st.container(key=f"pick_row_{row_start}"):
-                card_cols = st.columns(2, gap="small")
-                for col_idx, (global_idx, pick_item) in enumerate(visible_picks[row_start:row_start + 2]):
-                    with card_cols[col_idx]:
-                        render_pick_card(pick_item, global_idx)
+        if not picks:
+            st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
+        else:
+            visible_picks = [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]
+            # Dwie karty w rzędzie na telefonie i większych ekranach.
+            for row_start in range(0, len(visible_picks), 2):
+                with st.container(key=f"pick_row_{row_start}"):
+                    card_cols = st.columns(2, gap="small")
+                    for col_idx, (global_idx, pick_item) in enumerate(visible_picks[row_start:row_start + 2]):
+                        with card_cols[col_idx]:
+                            render_pick_card(pick_item, global_idx)
 
 
 st.divider()
