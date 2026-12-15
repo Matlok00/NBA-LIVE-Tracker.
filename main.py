@@ -23,57 +23,18 @@ st.markdown("""
 div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-radius:16px;padding:16px}
 .stButton>button,.stDownloadButton>button {background:#a85be8;color:#100819;border:0;border-radius:10px;font-weight:700}
 .stButton>button:hover,.stDownloadButton>button:hover {background:#c58aff;color:#100819;border:0}
-/* Keep the existing pick-card width; expand the enclosing frame to the full two-card row. */
+/* The picks section has no outer frame; keep individual pick cards intact. */
 [class*="st-key-picks_section"] {
-  display:block!important;
-  width:max-content!important;
-  min-width:max-content!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
-  overflow:visible!important;
+  border:0!important;
+  outline:0!important;
+  box-shadow:none!important;
+  background:transparent!important;
 }
-[class*="st-key-picks_section"] [data-testid="stExpander"],
-[class*="st-key-picks_section"] [data-testid="stExpander"] details,
-[class*="st-key-picks_section"] [data-testid="stExpander"] details > div {
-  width:max-content!important;
-  min-width:max-content!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
-  overflow:visible!important;
-}
-[class*="st-key-pick_row_"] {
-  display:block!important;
-  width:max-content!important;
-  min-width:max-content!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
-  overflow:visible!important;
-}
-[class*="st-key-pick_row_"] [data-testid="stHorizontalBlock"] {
-  display:flex!important;
-  flex-direction:row!important;
-  flex-wrap:nowrap!important;
-  align-items:stretch!important;
-  gap:8px!important;
-  width:max-content!important;
-  min-width:max-content!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
-}
-[class*="st-key-pick_row_"] [data-testid="column"] {
-  display:block!important;
-  flex:0 0 auto!important;
-  width:max-content!important;
-  min-width:max-content!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
-  overflow:visible!important;
-}
-[class*="st-key-pick_row_"] [data-testid="stVerticalBlock"] {
-  width:max-content!important;
-  min-width:max-content!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
+[class*="st-key-picks_section"] [data-testid="stExpander"] {
+  border:0!important;
+  outline:0!important;
+  box-shadow:none!important;
+  background:transparent!important;
 }
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 
@@ -622,7 +583,7 @@ with st.expander("➕ Dodaj selekcję", expanded=False):
 
 all_picks = st.session_state.picks
 picks = [p for p in all_picks if p.get("coupon", "Kupon 1") == st.session_state.active_coupon]
-with st.container(key="picks_section", border=True):
+with st.container(key="picks_section"):
     with st.expander("📋 Selekcje — aktywny kupon", expanded=False):
         st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
         st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
