@@ -1,6 +1,11 @@
 import json
+import re
 from datetime import datetime
+from io import BytesIO
+
 import streamlit as st
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+import pytesseract
 
 st.set_page_config(page_title="NBA LIVE Tracker", page_icon="🏀", layout="centered")
 
@@ -14,7 +19,7 @@ st.markdown("""
 div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-radius:16px;padding:16px}
 .stButton>button,.stDownloadButton>button {background:#a85be8;color:#100819;border:0;border-radius:10px;font-weight:700}
 .stButton>button:hover,.stDownloadButton>button:hover {background:#c58aff;color:#100819;border:0}
-div[data-baseweb="input"] input,div[data-baseweb="select"]>div {background:#100819!important;color:#f7f0ff!important}
+div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 hr {border-color:#48265f}
 </style>
 """, unsafe_allow_html=True)
@@ -22,6 +27,8 @@ hr {border-color:#48265f}
 MARKETS = ["PTS","REB","AST","PRA","PR","PA","3PM","FGA","STL","BLK"]
 if "picks" not in st.session_state:
     st.session_state.picks = []
+if "ocr_text" not in st.session_state:
+    st.session_state.ocr_text = ""
 
 def combined_odds(picks):
     if not picks or any(not p.get("odds") for p in picks):
@@ -38,10 +45,42 @@ def status_for(p):
     if p["current"] >= p["line"]: return "LINIA ZROBIONA"
     return {"risk":"ZAGROŻONY","pace":"DOBRE TEMPO"}.get(p["state"],"W TRAKCIE")
 
+def run_ocr(uploaded_file):
+    image = Image.open(BytesIO(uploaded_file.getvalue())).convert("RGB")
+    # Upscale and improve contrast to help read small sportsbook text.
+    scale = 2 if max(image.size) < 2200 else 1
+    if scale > 1:
+        image = image.resize((image.width * scale, image.height * scale))
+    image = ImageOps.grayscale(image)
+    image = ImageEnhance.Contrast(image).enhance(1.8)
+    image = image.filter(ImageFilter.SHARPEN)
+    return pytesseract.image_to_string(image, lang="eng+pol", config="--psm 6")
+
 st.title("🏀 NBA LIVE Tracker")
 st.caption("Panel do monitorowania kuponów NBA Player Props")
-st.warning("Tracker nie łączy się z Betcliciem i nie pobiera automatycznie statystyk LIVE. Wpisuj aktualne statystyki ręcznie. Nie pokazujemy fikcyjnych danych.")
 
+st.subheader("📷 OCR — wczytaj screenshot kuponu")
+st.write("Dodaj screenshot z Betclic. OCR odczyta tekst, a Ty sprawdzisz i poprawisz nazwiska, rynki oraz linie przed dodaniem selekcji.")
+uploaded = st.file_uploader("Wybierz screenshot", type=["png","jpg","jpeg","webp"], key="ocr_upload")
+if uploaded:
+    st.image(uploaded, caption="Screenshot kuponu", use_container_width=True)
+    if st.button("🔎 Odczytaj tekst ze screena", use_container_width=True):
+        try:
+            with st.spinner("Odczytuję screenshot..."):
+                st.session_state.ocr_text = run_ocr(uploaded)
+            if not st.session_state.ocr_text.strip():
+                st.warning("OCR nie rozpoznał tekstu. Spróbuj wyraźniejszego screenshotu.")
+            else:
+                st.success("Odczyt zakończony. Sprawdź tekst poniżej — OCR może pomylić znaki.")
+        except Exception as e:
+            st.error(f"Nie udało się odczytać obrazu: {e}")
+
+if st.session_state.ocr_text:
+    st.text_area("Tekst odczytany przez OCR — możesz go poprawić", key="ocr_text", height=220)
+    st.caption("OCR jest pomocą przy przepisywaniu. Nie dodajemy automatycznie rozpoznanych danych, żeby błędnie odczytana linia nie trafiła na kupon.")
+    st.download_button("Pobierz odczytany tekst", data=st.session_state.ocr_text, file_name="odczyt-kuponu.txt", mime="text/plain")
+
+st.divider()
 st.subheader("➕ Dodaj selekcję")
 with st.form("add_pick", clear_on_submit=True):
     a,b = st.columns(2)
