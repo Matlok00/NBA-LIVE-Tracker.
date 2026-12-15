@@ -54,7 +54,21 @@ div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-ra
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 
 div[data-testid="stExpander"] {background:rgba(22,10,32,.55);border:1px solid #48265f;border-radius:14px}
+[class*="st-key-picks_section"] {
+  width:100%!important;
+  min-width:100%!important;
+  max-width:100%!important;
+  box-sizing:border-box!important;
+}
+[class*="st-key-picks_section"] [data-testid="stVerticalBlock"] {
+  width:100%!important;
+  min-width:0!important;
+}
 [class*="st-key-picks_section"] div[data-testid="stExpander"] {
+  width:100%!important;
+  min-width:100%!important;
+  max-width:100%!important;
+  box-sizing:border-box!important;
   border:2px solid #a85be8!important;
   border-radius:18px!important;
   box-shadow:0 0 0 1px rgba(168,91,232,.16),0 8px 24px rgba(0,0,0,.22)!important;
@@ -584,7 +598,7 @@ with st.expander("➕ Dodaj selekcję", expanded=False):
 
 all_picks = st.session_state.picks
 picks = [p for p in all_picks if p.get("coupon", "Kupon 1") == st.session_state.active_coupon]
-with st.container(key="picks_section"):
+with st.container(key="picks_section", border=True):
     with st.expander("📋 Selekcje — aktywny kupon", expanded=False):
         st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
         st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
