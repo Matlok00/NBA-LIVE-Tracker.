@@ -314,7 +314,7 @@ def pace_assessment(p):
     # Estimate expected statistical progress from elapsed regulation time.
     # This is a pacing indicator, not a prediction of the final result.
     clock = str(p.get("game_clock") or "")
-    match = re.search(r"(Q[1-4]|OT[0-9]*|OT)\\s*[·-]\\s*(\\d{1,2}):(\\d{2})", clock, re.I)
+    match = re.search(r"(Q[1-4]|OT[0-9]*|OT)\s*[·-]\s*(\d{1,2}):(\d{2})", clock, re.I)
     if not match:
         if "PRZERWA" in clock.upper():
             elapsed = 0.5
@@ -367,7 +367,7 @@ def render_pick_card(pick, index):
         if pick.get("odds"):
             st.caption(f"Kurs {float(pick['odds']):.2f}")
 
-        with st.expander("✏️ Aktualizuj wynik / edytuj typ"):
+        with st.popover("✏️ Edytuj typ", use_container_width=True):
             with st.form(f"update_{index}"):
                 x, y = st.columns(2)
                 current_input = x.number_input(
