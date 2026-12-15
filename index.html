@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#120b1f">
+<title>NBA LIVE Tracker</title>
+<style>
+:root{color-scheme:dark;--bg:#100819;--panel:#1b1028;--panel2:#28163a;--line:#48265f;--txt:#f7f0ff;--muted:#b9a7ca;--green:#48d6a0;--yellow:#f5c96b;--red:#ff758f;--blue:#b56cff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(150deg,#241033,#0b0611 68%);color:var(--txt);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:22px 16px 16px;max-width:900px;margin:auto}h1{font-size:25px;margin:0 0 5px;letter-spacing:.2px}.sub{color:var(--muted);font-size:13px}
+main{max-width:900px;margin:auto;padding:0 14px 40px}.notice{background:#2b1a38;border:1px solid #74449a;color:#e8d2ff;border-radius:12px;padding:11px 13px;font-size:12px;line-height:1.45;margin-bottom:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0}
+.panel h2{font-size:16px;margin:0 0 13px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;color:var(--muted);font-size:12px;margin:0 0 5px}input,select{width:100%;background:#100819;border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:11px;font-size:14px;min-width:0}
+button{border:0;border-radius:10px;padding:11px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--blue);color:#091326}
+button.secondary{background:#38204d;color:var(--txt);border:1px solid #654084}button.danger{background:#4a1d3b;color:#ffc5e2;border:1px solid #8a3768}button.small{padding:8px 10px;font-size:12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.metric{background:#100819;border:1px solid var(--line);border-radius:12px;padding:10px}.metric b{display:block;font-size:21px}.metric span{font-size:11px;color:var(--muted)}
+.slip-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.slip-head h2{margin:0}
+.pick{background:#160d21;border:1px solid var(--line);border-radius:13px;padding:13px;margin:10px 0}
+.picktop{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.player{font-weight:750;font-size:15px}.meta{font-size:12px;color:var(--muted);margin-top:3px}
+.tag{font-size:11px;padding:5px 8px;border-radius:20px;background:#43275a;color:#e5ccff;white-space:nowrap}
+.progressrow{display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px;font-size:13px}.progress{height:8px;border-radius:20px;background:#382447;overflow:hidden}.bar{height:100%;border-radius:20px;background:var(--blue);width:0}
+.status{font-size:12px;font-weight:700}.status.hit{color:var(--green)}.status.risk{color:var(--red)}.status.pace{color:var(--yellow)}.status.pending{color:var(--muted)}
+.pickactions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.pickactions button{flex:1}
+.empty{text-align:center;color:var(--muted);padding:22px 10px;font-size:13px}
+footer{color:var(--muted);font-size:11px;text-align:center;padding:18px}
+@media(min-width:650px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.grid .wide{grid-column:span 2}}
+@media(max-width:420px){.summary{grid-template-columns:repeat(2,1fr)}h1{font-size:22px}}
+</style></head>
+<body>
+<header><h1>🏀 NBA LIVE Tracker</h1><div class="sub">Twój panel do monitorowania kuponów Player Props</div></header>
+<main>
+<div class="notice"><b>Ważne:</b> ta wersja nie łączy się z Betcliciem i nie pobiera automatycznie statystyk LIVE. Wpisuj aktualne statystyki ręcznie — aplikacja obliczy postęp i pokaże status. Nie pokazuje fikcyjnych danych.</div>
+
+<section class="panel">
+<h2>📷 Dodaj kupon ze screenshotu</h2>
+<div class="sub" style="margin-bottom:10px">Wybierz z galerii screenshot kuponu. Aplikacja spróbuje odczytać tekst, a Ty sprawdzisz dane przed dodaniem.</div>
+<input id="ssFile" type="file" accept="image/*">
+<div id="ssPreview" style="margin-top:10px"></div>
+<div class="actions"><button id="readSS" class="secondary" disabled>Odczytaj screenshot</button></div>
+<div id="ocrStatus" class="sub" style="margin-top:8px"></div>
+<div id="ocrResult" style="display:none;margin-top:12px">
+<label>Odczytany tekst — możesz go poprawić</label>
+<textarea id="ocrText" rows="7" style="width:100%;background:#100819;border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:11px;font:13px system-ui"></textarea>
+<div class="actions"><button id="parseOCR">Przygotuj wykryte typy</button></div>
+<div id="ocrCandidates"></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>Dodaj selekcję ręcznie</h2>
+<div class="grid">
+<div class="wide"><label>Zawodnik</label><input id="player" placeholder="np. Jayson Tatum"></div>
+<div><label>Drużyna</label><input id="team" placeholder="np. BOS"></div>
+<div><label>Rywal</label><input id="opp" placeholder="np. NYK"></div>
+<div><label>Rynek</label><select id="market"><option>PTS</option><option>REB</option><option>AST</option><option>PRA</option><option>PR</option><option>PA</option><option>3PM</option><option>FGA</option><option>STL</option><option>BLK</option></select></div>
+<div><label>Linia</label><input id="line" type="number" step="0.5" min="0" placeholder="np. 24.5"></div>
+<div><label>Kurs (opcjonalnie)</label><input id="odds" type="number" step="0.01" min="1.01" placeholder="np. 1.85"></div>
+</div>
+<div class="actions"><button id="add">+ Dodaj do kuponu</button><button class="secondary" id="demo">Wczytaj przykład</button></div>
+</section>
+<section class="panel">
+<div class="slip-head"><h2>Podsumowanie kuponu</h2><button class="danger small" id="clear">Wyczyść kupon</button></div>
+<div class="summary">
+<div class="metric"><b id="total">0</b><span>SELEKCJE</span></div><div class="metric"><b id="hits">0</b><span>TRAFIONE</span></div><div class="metric"><b id="risks">0</b><span>ZAGROŻONE</span></div><div class="metric"><b id="pending">0</b><span>W TRAKCIE</span></div>
+</div><div class="sub" style="margin-top:10px">Łączny kurs: <b id="combined">—</b></div>
+</section>
+<section class="panel"><div class="slip-head"><h2>Twoje selekcje</h2><span class="sub" id="updated">Brak aktualizacji</span></div><div id="list" class="empty">Nie masz jeszcze żadnych selekcji. Dodaj pierwszy typ powyżej.</div></section>
+<footer>Dane zapisują się lokalnie w tej przeglądarce na tym urządzeniu. Usunięcie danych przeglądarki może skasować zapisane kupony.</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
+<script>
+const KEY='nba-live-tracker-v1';let picks=[];try{picks=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){picks=[]}
+const $=id=>document.getElementById(id);
+function save(){localStorage.setItem(KEY,JSON.stringify(picks));render()}
+function status(p){if(p.state==='hit')return ['TRAFIONY','hit'];if(p.state==='miss')return ['NIETRAFIONY','risk'];if(p.current===null||p.current===undefined)return ['BRAK DANYCH','pending'];if(p.current>=p.line)return ['LINIA ZROBIONA','hit'];if(p.state==='risk')return ['ZAGROŻONY','risk'];if(p.state==='pace')return ['DOBRE TEMPO','pace'];return ['W TRAKCIE','pending']}
+function render(){
+ $('total').textContent=picks.length;$('hits').textContent=picks.filter(p=>p.state==='hit'||(p.current!==null&&p.current>=p.line)).length;
+ $('risks').textContent=picks.filter(p=>p.state==='risk'||p.state==='miss').length;
+ $('pending').textContent=picks.filter(p=>!['hit','miss'].includes(p.state)&&(p.current===null||p.current<p.line)).length;
+ const odds=picks.map(p=>Number(p.odds)).filter(x=>x>1);$('combined').textContent=odds.length===picks.length&&picks.length?odds.reduce((a,b)=>a*b,1).toFixed(2):'—';
+ $('updated').textContent=picks.some(p=>p.updated)?'Ostatnia zmiana: '+new Date(Math.max(...picks.map(p=>p.updated||0))).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'}):'Brak aktualizacji';
+ const list=$('list');if(!picks.length){list.className='empty';list.textContent='Nie masz jeszcze żadnych selekcji. Dodaj pierwszy typ powyżej.';return}
+ list.className='';
+ list.innerHTML=picks.map((p,i)=>{const [s,c]=status(p),cur=p.current==null?'—':p.current,remaining=p.current==null?'—':Math.max(0,p.line-p.current).toFixed(1).replace(/\.0$/,'');const pct=p.current==null?0:Math.min(100,Math.max(0,p.current/p.line*100));return `<article class="pick"><div class="picktop"><div><div class="player">${esc(p.player)} <span class="tag">${esc(p.market)} ${p.line}</span></div><div class="meta">${esc(p.team||'—')} vs ${esc(p.opp||'—')}${p.odds?' · kurs '+p.odds:''}</div></div><span class="status ${c}">${s}</span></div><div class="progressrow"><span>Postęp: <b>${cur} / ${p.line}</b></span><span>${p.current==null?'Brak danych':'Brakuje: '+remaining}</span></div><div class="progress"><div class="bar" style="width:${pct}%"></div></div><div class="pickactions"><button class="secondary small" onclick="updatePick(${i})">Aktualizuj statystyki</button><button class="secondary small" onclick="changeState(${i})">Zmień status</button><button class="danger small" onclick="removePick(${i})">Usuń</button></div></article>`}).join('');
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('add').onclick=()=>{let player=$('player').value.trim(),line=Number($('line').value);if(!player||$('line').value===''||!Number.isFinite(line)||line<=0){alert('Podaj nazwisko zawodnika i prawidłową linię.');return}picks.push({player,team:$('team').value.trim(),opp:$('opp').value.trim(),market:$('market').value,line,odds:$('odds').value?Number($('odds').value):null,current:null,state:'pending',updated:null});['player','team','opp','line','odds'].forEach(x=>$(x).value='');save()};
+window.updatePick=i=>{let p=picks[i],v=prompt(`Aktualna wartość ${p.market} dla ${p.player}:`,p.current??'');if(v===null)return;let n=Number(v);if(v.trim()===''||!Number.isFinite(n)||n<0){alert('Wpisz prawidłową wartość liczbową.');return}p.current=n;p.updated=Date.now();if(n>=p.line)p.state='hit';else if(p.state==='hit')p.state='pending';save()};
+window.changeState=i=>{let p=picks[i],opts=['pending','pace','risk','hit','miss'];let current=opts.indexOf(p.state);p.state=opts[(current+1)%opts.length];p.updated=Date.now();save()};
+window.removePick=i=>{if(confirm('Usunąć tę selekcję?')){picks.splice(i,1);save()}};
+$('clear').onclick=()=>{if(confirm('Usunąć wszystkie selekcje z kuponu?')){picks=[];save()}};
+$('demo').onclick=()=>{if(picks.length&&!confirm('Dodać przykładową selekcję do obecnego kuponu?'))return;picks.push({player:'PRZYKŁAD — Jayson Tatum',team:'BOS',opp:'NYK',market:'PTS',line:25.5,odds:1.85,current:18,state:'pace',updated:Date.now(),demo:true});save()};
+
+let selectedScreenshot=null;
+$('ssFile').onchange=e=>{
+ const f=e.target.files&&e.target.files[0]; if(!f)return;
+ selectedScreenshot=f;
+ const url=URL.createObjectURL(f);
+ $('ssPreview').innerHTML=`<img src="${url}" alt="Podgląd screenshotu" style="max-width:100%;max-height:260px;object-fit:contain;border-radius:10px;border:1px solid var(--line)">`;
+ $('readSS').disabled=false;$('ocrStatus').textContent='Screenshot gotowy do odczytu.';
+ $('ocrResult').style.display='none';
+};
+$('readSS').onclick=async()=>{
+ if(!selectedScreenshot)return;
+ if(!window.Tesseract){$('ocrStatus').textContent='Nie udało się załadować silnika OCR. Sprawdź połączenie z internetem i odśwież stronę.';return}
+ $('readSS').disabled=true;$('ocrStatus').textContent='Odczytuję tekst ze screenshotu. Pierwsze uruchomienie może potrwać dłużej…';
+ try{
+  const worker=await Tesseract.createWorker('eng');
+  const result=await worker.recognize(selectedScreenshot);
+  await worker.terminate();
+  $('ocrText').value=result.data.text||'';
+  $('ocrResult').style.display='block';
+  $('ocrStatus').textContent='Odczyt zakończony. Sprawdź tekst i wybierz „Przygotuj wykryte typy”.';
+ }catch(err){$('ocrStatus').textContent='Błąd odczytu. Spróbuj wyraźniejszego screenshotu.'}
+ $('readSS').disabled=false;
+};
+$('parseOCR').onclick=()=>{
+ const raw=$('ocrText').value;
+ const lines=raw.split(/\n/).map(x=>x.trim()).filter(Boolean);
+ const marketMap=[['PTS',/\b(points?|pts?)\b/i],['REB',/\b(rebounds?|reb?)\b/i],['AST',/\b(assists?|ast?)\b/i],['PRA',/\b(pra|points.? rebounds?.? assists?)\b/i],['3PM',/\b(3pm|three.?pointers?|3.?pointers?)\b/i],['STL',/\b(steals?|stl)\b/i],['BLK',/\b(blocks?|blk)\b/i],['FGA',/\b(field.?goal.?attempts?|fga)\b/i]];
+ const found=[];
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i],m=line.match(/\b(PTS|REB|AST|PRA|PR|PA|3PM|FGA|STL|BLK)\b.*?(\d{1,2}(?:[.,]\d)?)\b/i)||line.match(/\b(over|under|ponad|powyżej|mniej|ponizej)\b.*?(\d{1,2}(?:[.,]\d)?)\b/i);
+  let market=null,number=null;
+  for(const [key,re] of marketMap){if(re.test(line)){market=key;const mm=line.match(/(\d{1,2}(?:[.,]\d)?)/);if(mm)number=mm[1];break}}
+  if(!market&&m){number=m[2];for(const [key,re] of marketMap){if(re.test(lines.slice(Math.max(0,i-1),i+2).join(' '))){market=key;break}}}
+  if(!market||!number)continue;
+  let player='';
+  for(let j=i-1;j>=Math.max(0,i-3);j--){if(/[A-Za-zÀ-ž]{2,}/.test(lines[j])&&!/over|under|points|rebounds|assists|odds|kurs/i.test(lines[j])){player=lines[j];break}}
+  if(!player)player='Sprawdź nazwisko';
+  if(!found.some(x=>x.player===player&&x.market===market&&x.line===Number(number.replace(',','.'))))found.push({player,market,line:Number(number.replace(',','.'))});
+ }
+ const out=$('ocrCandidates');
+ if(!found.length){out.innerHTML='<div class="notice" style="margin-top:10px">Nie udało się pewnie rozpoznać selekcji automatycznie. Możesz skopiować tekst powyżej i dodać typy ręcznie. Nie będziemy zgadywać linii.</div>';return}
+ out.innerHTML='<div class="sub" style="margin:10px 0">Sprawdź każdą pozycję. OCR może pomylić nazwisko, rynek lub linię.</div>'+found.map((p,i)=>`<div class="pick"><div class="grid"><div class="wide"><label>Zawodnik</label><input id="ocrp${i}" value="${esc(p.player)}"></div><div><label>Rynek</label><select id="ocrm${i}">${['PTS','REB','AST','PRA','PR','PA','3PM','FGA','STL','BLK'].map(m=>`<option ${m===p.market?'selected':''}>${m}</option>`).join('')}</select></div><div><label>Linia</label><input id="ocrl${i}" type="number" step="0.5" value="${p.line}"></div></div><button class="small" style="margin-top:8px" onclick="addOCRPick(${i})">Dodaj tę selekcję</button></div>`).join('');
+ window.ocrFound=found;
+};
+window.addOCRPick=i=>{
+ const p=window.ocrFound&&window.ocrFound[i];if(!p)return;
+ const player=$('ocrp'+i).value.trim(),market=$('ocrm'+i).value,line=Number($('ocrl'+i).value);
+ if(!player||!Number.isFinite(line)||line<=0){alert('Popraw nazwisko i linię.');return}
+ picks.push({player,team:'',opp:'',market,line,odds:null,current:null,state:'pending',updated:null});
+ save();
+ $('ocrp'+i).disabled=true;$('ocrm'+i).disabled=true;$('ocrl'+i).disabled=true;
+};
+
+render();
+</script></body></html>
