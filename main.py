@@ -10,6 +10,7 @@ import pytesseract
 import requests
 from streamlit_autorefresh import st_autorefresh
 import unicodedata
+from difflib import SequenceMatcher
 
 st.set_page_config(page_title="NBA LIVE Tracker", page_icon="🏀", layout="centered")
 
@@ -23,6 +24,15 @@ st.markdown("""
 div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-radius:16px;padding:16px}
 .stButton>button,.stDownloadButton>button {background:#a85be8;color:#100819;border:0;border-radius:10px;font-weight:700}
 .stButton>button:hover,.stDownloadButton>button:hover {background:#c58aff;color:#100819;border:0}
+@media (max-width: 700px) {
+  [class*="st-key-pick_row_"] [data-testid="stHorizontalBlock"] {
+    display:flex!important; flex-wrap:nowrap!important; gap:8px!important;
+  }
+  [class*="st-key-pick_row_"] [data-testid="column"] {
+    min-width:0!important; width:50%!important; flex:1 1 50%!important;
+  }
+  [class*="st-key-pick_row_"] [data-testid="stVerticalBlock"] { min-width:0!important; }
+}
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 hr {border-color:#48265f}
 </style>
@@ -252,18 +262,29 @@ def player_headshot(player_name):
     try:
         response = requests.get(
             "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/athletes",
-            params={"limit": 10, "search": player_name},
-            timeout=5,
+            params={"limit": 25, "search": player_name},
+            timeout=7,
             headers={"User-Agent": "Mozilla/5.0"}
         )
         response.raise_for_status()
         athletes = response.json().get("items", [])
-        wanted = re.sub(r"[^a-z]", "", player_name.lower())
+        wanted = normalize_player_name(player_name)
+        if not wanted:
+            return None
+        best_url = None
+        best_score = 0.0
         for athlete in athletes:
-            candidate = re.sub(r"[^a-z]", "", athlete.get("displayName", "").lower())
-            if candidate == wanted:
-                return athlete.get("headshot", {}).get("href")
-        return None
+            candidate_name = athlete.get("displayName") or athlete.get("fullName") or ""
+            candidate = normalize_player_name(candidate_name)
+            if not candidate:
+                continue
+            score = SequenceMatcher(None, wanted, candidate).ratio()
+            if wanted in candidate or candidate in wanted:
+                score = max(score, 0.90)
+            photo_url = (athlete.get("headshot") or {}).get("href")
+            if photo_url and score > best_score:
+                best_score, best_url = score, photo_url
+        return best_url if best_score >= 0.72 else None
     except Exception:
         return None
 
@@ -280,8 +301,7 @@ def render_pick_card(pick, index):
             if photo:
                 st.image(photo, use_container_width=True)
             else:
-                initials = "".join(part[0] for part in pick["player"].split()[:2]).upper()
-                st.markdown(f'<div style="height:84px;border-radius:12px;background:#321548;border:1px solid #70408c;display:flex;align-items:center;justify-content:center;color:#fff;font-size:25px;font-weight:800">{initials}</div>', unsafe_allow_html=True)
+                st.markdown('<div style="height:84px;border-radius:12px;background:#1b1028;border:1px solid #48265f;display:flex;align-items:center;justify-content:center;color:#8f7aa1;font-size:12px;text-align:center">Brak zdjęcia</div>', unsafe_allow_html=True)
         with info_col:
             st.markdown(f"**{pick['player']}**")
             st.caption(f"{pick.get('team') or '—'} vs {pick.get('opp') or '—'}")
@@ -392,7 +412,7 @@ else:
 if github_headers():
     st.caption("☁️ Automatyczny zapis kuponów: aktywny")
 else:
-    st.warning("Automatyczny zapis wymaga jednorazowego dodania GITHUB_TOKEN w Streamlit Cloud → App → Settings → Secrets.")
+    st.caption("☁️ Automatyczny zapis kuponów wymaga konfiguracji tokena GitHub.")
 
 st.subheader("🎟️ Twoje kupony")
 sel_col, new_col = st.columns([3, 2])
@@ -420,7 +440,6 @@ st.subheader("📷 OCR — wczytaj screenshot kuponu")
 st.write("Dodaj screenshot z Betclic. OCR odczyta tekst, a Ty sprawdzisz i poprawisz nazwiska, rynki oraz linie przed dodaniem selekcji.")
 uploaded = st.file_uploader("Wybierz screenshot", type=["png","jpg","jpeg","webp"], key="ocr_upload")
 if uploaded:
-    st.image(uploaded, caption="Screenshot kuponu", use_container_width=True)
     if st.button("🔎 Odczytaj i automatycznie dodaj typy", use_container_width=True):
         try:
             with st.spinner("Odczytuję screenshot i dodaję rozpoznane selekcje..."):
@@ -494,6 +513,9 @@ with st.form("add_pick", clear_on_submit=True):
             persist_data()
             st.rerun()
 
+if uploaded:
+    st.image(uploaded, caption="Podgląd screenshotu kuponu", use_container_width=True)
+
 all_picks = st.session_state.picks
 picks = [p for p in all_picks if p.get("coupon", "Kupon 1") == st.session_state.active_coupon]
 st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
@@ -512,10 +534,11 @@ else:
     visible_picks = [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]
     # Dwie karty w rzędzie na telefonie i większych ekranach.
     for row_start in range(0, len(visible_picks), 2):
-        card_cols = st.columns(2, gap="small")
-        for col_idx, (global_idx, pick_item) in enumerate(visible_picks[row_start:row_start + 2]):
-            with card_cols[col_idx]:
-                render_pick_card(pick_item, global_idx)
+        with st.container(key=f"pick_row_{row_start}"):
+            card_cols = st.columns(2, gap="small")
+            for col_idx, (global_idx, pick_item) in enumerate(visible_picks[row_start:row_start + 2]):
+                with card_cols[col_idx]:
+                    render_pick_card(pick_item, global_idx)
 
 st.divider()
 st.subheader("💾 Kopia zapasowa")
