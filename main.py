@@ -121,43 +121,55 @@ def render_pick_card(pick, index):
                     st.rerun()
 
 def parse_coupon_text(text):
+    # Tesseract często rozbija opis rynku na kilka linii. Każdą selekcję
+    # analizujemy osobno — nie wolno pobierać rynku z opisu następnego gracza.
     lines = [re.sub(r"\s+", " ", x).strip() for x in text.splitlines() if x.strip()]
-    found = []
+    markers = []
     for i, line in enumerate(lines):
-        match = re.search(r"(.+?)\s+Powy(?:z|ż)ej\s+(\d+(?:[,.]\d+)?)", line, re.I)
-        if not match:
+        match = re.search(r"Powy(?:z|ż)ej\s+(\d+(?:[,.]\d+)?)", line, re.I)
+        if match:
+            markers.append((i, match))
+
+    found = []
+    for pos, (i, match) in enumerate(markers):
+        # Nazwisko zwykle znajduje się przed frazą „Powyżej”.
+        raw_name = line_name = lines[i][:match.start()].strip()
+        raw_name = re.sub(r"^[+•*|©®()\[\]{}.,:;_\-]+\s*", "", raw_name)
+        raw_name = re.sub(r"^[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+", "", raw_name)
+        # Usuń pojedyncze śmieciowe znaki/tokens dodawane przez OCR przed nazwiskiem.
+        raw_name = re.sub(r"^(?:[a-zA-Z]|qę|ga|e|©)\s+", "", raw_name, flags=re.I)
+        player = re.sub(r"\s+", " ", raw_name).strip(" .|_-")
+        if len(player) < 5 or player.lower() in ("mycombi", "ako"):
             continue
-        player = re.sub(r"^[+•*|]+\s*", "", match.group(1)).strip()
-        player = re.sub(r"^[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+", "", player)
-        if len(player) < 3 or player.lower() in ("mycombi", "ako"):
-            continue
-        context = " ".join(lines[i+1:i+5]).lower()
-        if re.search(r"celnych rzut.{0,30}za 3|rzut.{0,20}za trzy|trójk|trojk|3 punkty", context):
-            market = "3PM"
-        elif re.search(r"zbior|zbi[oó]r|rebound", context):
-            market = "REB"
-        elif re.search(r"asyst|assist", context):
-            market = "AST"
-        elif re.search(r"łączn.{0,15}punk|punkty zawodnika|points", context):
-            market = "PTS"
-        elif re.search(r"rzut.{0,20}z gry|field goals attempted", context):
-            market = "FGA"
-        elif re.search(r"przechwyt", context):
-            market = "STL"
-        elif re.search(r"blok", context):
-            market = "BLK"
-        else:
-            market = None
+
+        next_i = markers[pos + 1][0] if pos + 1 < len(markers) else len(lines)
+        # Opis rynku przypisany jest tylko do bieżącej selekcji.
+        segment = " ".join(lines[i:next_i]).lower()
+        segment = re.sub(r"łącz\\s+ne", "łączne", segment)
+        segment = re.sub(r"rzut\\s+ów", "rzutów", segment)
+
+        market_patterns = [
+            ("3PM", r"celnych rzut.{0,35}za 3|rzut.{0,25}za trzy|trójk|trojk|3 punkty"),
+            ("REB", r"zbior|zbi[oó]r|rebound"),
+            ("AST", r"asyst|assist"),
+            ("PTS", r"łączn.{0,20}punk|punkty zawodnika|points"),
+            ("FGA", r"rzut.{0,25}z gry|field goals attempted"),
+            ("STL", r"przechwyt|steal"),
+            ("BLK", r"blok|block"),
+        ]
+        market = next((code for code, pattern in market_patterns if re.search(pattern, segment)), None)
+
         found.append({
             "player": player,
             "market": market,
-            "line": float(match.group(2).replace(",", ".")),
+            "line": float(match.group(1).replace(",", ".")),
             "odds": None,
         })
+
     unique = []
     seen = set()
     for item in found:
-        key = (item["player"].lower(), item["market"], item["line"])
+        key = (item["player"].casefold(), item["market"], item["line"])
         if key not in seen:
             seen.add(key)
             unique.append(item)
