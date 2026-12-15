@@ -192,6 +192,19 @@ def fetch_live_nba_stats():
         completed = bool(status.get("completed", False))
         if state != "in" and not completed:
             continue
+        period = status.get("period")
+        display_clock = status.get("displayClock") or ""
+        detail = status.get("detail") or status.get("shortDetail") or ""
+        if completed:
+            game_clock_label = "KONIEC"
+        elif detail and any(word in detail.lower() for word in ("half", "przer")):
+            game_clock_label = "PRZERWA"
+        elif period:
+            period_number = int(period)
+            period_label = f"Q{period_number}" if period_number <= 4 else (f"OT{period_number - 4}" if period_number > 5 else "OT")
+            game_clock_label = f"{period_label} · {display_clock or '—'}"
+        else:
+            game_clock_label = detail or "LIVE"
         competitors = event.get("competitions", [{}])[0].get("competitors", [])
         home = next((c.get("team", {}).get("abbreviation", "") for c in competitors if c.get("homeAway") == "home"), "")
         away = next((c.get("team", {}).get("abbreviation", "") for c in competitors if c.get("homeAway") == "away"), "")
@@ -206,6 +219,7 @@ def fetch_live_nba_stats():
                         **player,
                         "opponent": away if player["team"] == home else home,
                         "game_state": "final" if completed else "live",
+                        "game_clock": game_clock_label,
                         "event_id": event.get("id"),
                     })
         except Exception as exc:
@@ -238,6 +252,7 @@ def update_picks_from_live():
         pick["opp"] = pick.get("opp") or player_data["opponent"]
         pick["live_source"] = "ESPN"
         pick["live_status"] = player_data["game_state"]
+        pick["game_clock"] = player_data.get("game_clock", "LIVE")
         pick["live_updated"] = datetime.now().strftime("%H:%M:%S")
         if player_data["game_state"] == "final":
             pick["state"] = "hit" if value >= float(pick["line"]) else "miss"
@@ -309,15 +324,12 @@ def render_pick_card(pick, index):
     color = "#39d98a" if status in ("TRAFIONY", "LINIA ZROBIONA") else "#ffbd4a" if status == "ZAGROŻONY" else "#b56cff"
     photo = player_headshot(pick["player"])
     with st.container(border=True):
-        image_col, info_col, value_col = st.columns([1, 3, 1.4], vertical_alignment="center")
-        with image_col:
-            if photo:
-                st.image(photo, use_container_width=True)
-            else:
-                st.markdown('<div style="height:84px;border-radius:12px;background:#1b1028;border:1px solid #48265f;display:flex;align-items:center;justify-content:center;color:#8f7aa1;font-size:12px;text-align:center">Brak zdjęcia</div>', unsafe_allow_html=True)
+        info_col, value_col = st.columns([3, 1.4], vertical_alignment="center")
         with info_col:
             st.markdown(f"**{pick['player']}**")
             st.caption(f"{pick.get('team') or '—'} vs {pick.get('opp') or '—'}")
+            clock_label = pick.get("game_clock") or ("KONIEC" if pick.get("live_status") == "final" else "OCZEKUJE NA LIVE")
+            st.markdown(f"<span style='color:#d7a8ff;font-weight:800'>⏱ {clock_label}</span>", unsafe_allow_html=True)
             st.markdown(f"**{pick['market']} · linia {line_value:g}**")
             st.markdown(f"<span style='color:{color};font-weight:800'>● {status}</span>", unsafe_allow_html=True)
         with value_col:
