@@ -25,13 +25,13 @@ div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-ra
 .stButton>button,.stDownloadButton>button {background:#a85be8;color:#100819;border:0;border-radius:10px;font-weight:700}
 .stButton>button:hover,.stDownloadButton>button:hover {background:#c58aff;color:#100819;border:0}
 @media (max-width: 700px) {
-  [class*="st-key-pick_row_"] [data-testid="stHorizontalBlock"] {
+  [class*="st-key-pick_row_"] > div > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {
     display:flex!important; flex-wrap:nowrap!important; gap:8px!important;
   }
-  [class*="st-key-pick_row_"] [data-testid="column"] {
+  [class*="st-key-pick_row_"] > div > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="column"] {
     min-width:0!important; width:50%!important; flex:1 1 50%!important;
   }
-  [class*="st-key-pick_row_"] [data-testid="stVerticalBlock"] { min-width:0!important; }
+  [class*="st-key-pick_row_"] { min-width:0!important; }
 }
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 hr {border-color:#48265f}
