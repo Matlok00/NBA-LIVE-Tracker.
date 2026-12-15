@@ -334,6 +334,9 @@ def pace_assessment(p):
     ratio = current / expected if expected > 0 else 0
     if ratio >= 1.0:
         return "DOBRE TEMPO", "#39d98a", progress
+    # In the opening minutes a low count is not enough evidence to call a prop cold.
+    if elapsed < 0.25:
+        return "NA RAZIE ZA WCZEŚNIE", "#ffbd4a", progress
     if ratio >= 0.70:
         return "NA GRANICY", "#ffbd4a", progress
     return "SŁABE TEMPO", "#ff5c6c", progress
