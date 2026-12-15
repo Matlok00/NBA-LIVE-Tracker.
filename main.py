@@ -121,6 +121,7 @@ with new_col:
         if name and name not in st.session_state.coupons:
             st.session_state.coupons.append(name)
             st.session_state.active_coupon = name
+            st.session_state.coupon_selector = name
             st.rerun()
         elif name:
             st.warning("Kupon o takiej nazwie już istnieje.")
@@ -246,12 +247,17 @@ else:
 st.divider()
 st.subheader("💾 Kopia zapasowa")
 st.caption("Pobierz JSON, aby zachować wszystkie kupony. Dane sesji Streamlit mogą zostać wyczyszczone.")
-st.download_button("Pobierz wszystkie kupony (JSON)",data=json.dumps(picks,ensure_ascii=False,indent=2),file_name="nba-live-kupon.json",mime="application/json")
+st.download_button("Pobierz wszystkie kupony (JSON)",data=json.dumps(all_picks,ensure_ascii=False,indent=2),file_name="nba-live-kupon.json",mime="application/json")
 restore=st.file_uploader("Wczytaj zapisany kupon JSON",type=["json"])
 if restore:
     try:
         loaded=json.load(restore)
         if isinstance(loaded,list):
-            st.session_state.picks=loaded; st.success("Kupon wczytany."); st.rerun()
+            st.session_state.picks=loaded
+            coupon_names = list(dict.fromkeys(p.get("coupon", "Kupon 1") for p in loaded)) or ["Kupon 1"]
+            st.session_state.coupons = coupon_names
+            st.session_state.active_coupon = coupon_names[0]
+            st.session_state.coupon_selector = coupon_names[0]
+            st.success("Wszystkie kupony wczytane."); st.rerun()
         else: st.error("Nieprawidłowy format pliku.")
     except Exception: st.error("Nie udało się odczytać pliku JSON.")
