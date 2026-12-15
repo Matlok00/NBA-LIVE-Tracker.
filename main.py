@@ -27,6 +27,10 @@ hr {border-color:#48265f}
 MARKETS = ["PTS","REB","AST","PRA","PR","PA","3PM","FGA","STL","BLK"]
 if "picks" not in st.session_state:
     st.session_state.picks = []
+if "coupons" not in st.session_state:
+    st.session_state.coupons = ["Kupon 1"]
+if "active_coupon" not in st.session_state:
+    st.session_state.active_coupon = "Kupon 1"
 if "ocr_text" not in st.session_state:
     st.session_state.ocr_text = ""
 
@@ -101,7 +105,27 @@ def run_ocr(uploaded_file):
     return pytesseract.image_to_string(image, lang="eng+pol", config="--psm 6")
 
 st.title("🏀 NBA LIVE Tracker")
-st.caption("Panel do monitorowania kuponów NBA Player Props")
+st.caption("Panel do monitorowania wielu kuponów NBA Player Props")
+
+st.subheader("🎟️ Twoje kupony")
+sel_col, new_col = st.columns([3, 2])
+with sel_col:
+    if st.session_state.active_coupon not in st.session_state.coupons:
+        st.session_state.active_coupon = st.session_state.coupons[0]
+    active_coupon = st.selectbox("Aktywny kupon", st.session_state.coupons, key="coupon_selector", index=st.session_state.coupons.index(st.session_state.active_coupon))
+    st.session_state.active_coupon = active_coupon
+with new_col:
+    new_coupon_name = st.text_input("Nazwa nowego kuponu", placeholder="np. Kupon wieczorny", key="new_coupon_name")
+    if st.button("＋ Utwórz kupon", use_container_width=True):
+        name = new_coupon_name.strip()
+        if name and name not in st.session_state.coupons:
+            st.session_state.coupons.append(name)
+            st.session_state.active_coupon = name
+            st.rerun()
+        elif name:
+            st.warning("Kupon o takiej nazwie już istnieje.")
+
+st.caption(f"Pracujesz teraz na: **{st.session_state.active_coupon}**")
 
 st.subheader("📷 OCR — wczytaj screenshot kuponu")
 st.write("Dodaj screenshot z Betclic. OCR odczyta tekst, a Ty sprawdzisz i poprawisz nazwiska, rynki oraz linie przed dodaniem selekcji.")
@@ -124,12 +148,13 @@ if uploaded:
                     and p["market"] == item["market"]
                     and float(p["line"]) == float(item["line"])
                     for p in st.session_state.picks
+                    if p.get("coupon", "Kupon 1") == st.session_state.active_coupon
                 )
                 if duplicate:
                     skipped += 1
                     continue
                 st.session_state.picks.append({
-                    "player": item["player"], "team": "", "opp": "",
+                    "player": item["player"], "team": "", "opp": "", "coupon": st.session_state.active_coupon,
                     "market": item["market"], "line": item["line"],
                     "odds": item["odds"], "current": None,
                     "state": "pending", "updated": None
@@ -174,23 +199,18 @@ with st.form("add_pick", clear_on_submit=True):
         if not player.strip():
             st.error("Podaj nazwisko zawodnika.")
         else:
-            st.session_state.picks.append({"player":player.strip(),"team":team.strip(),"opp":opponent.strip(),"market":market,"line":float(line),"odds":float(odds) if odds>0 else None,"current":None,"state":"pending","updated":None})
+            st.session_state.picks.append({"player":player.strip(),"team":team.strip(),"opp":opponent.strip(),"coupon":st.session_state.active_coupon,"market":market,"line":float(line),"odds":float(odds) if odds>0 else None,"current":None,"state":"pending","updated":None})
             st.rerun()
 
-picks = st.session_state.picks
-hits = sum(1 for p in picks if p["state"]=="hit" or (p["current"] is not None and p["current"]>=p["line"]))
-risks = sum(1 for p in picks if p["state"] in ("risk","miss"))
-pending = sum(1 for p in picks if p["state"] not in ("hit","miss") and (p["current"] is None or p["current"]<p["line"]))
-
-st.subheader("📊 Podsumowanie kuponu")
-m1,m2,m3,m4 = st.columns(4)
-m1.metric("Selekcje",len(picks)); m2.metric("Trafione",hits); m3.metric("Zagrożone",risks); m4.metric("W trakcie",pending)
-st.write(f"**Łączny kurs:** {combined_odds(picks)}")
+all_picks = st.session_state.picks
+picks = [p for p in all_picks if p.get("coupon", "Kupon 1") == st.session_state.active_coupon]
+st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
+st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
 st.divider()
 left,right = st.columns([3,1])
 left.subheader("Twoje selekcje")
 if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not picks):
-    st.session_state.picks=[]; st.rerun()
+    st.session_state.picks=[p for p in st.session_state.picks if p.get("coupon", "Kupon 1") != st.session_state.active_coupon]; st.rerun()
 
 if not picks:
     st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
@@ -225,8 +245,8 @@ else:
 
 st.divider()
 st.subheader("💾 Kopia zapasowa")
-st.caption("Pobierz JSON, aby zachować kupon. Dane sesji Streamlit mogą zostać wyczyszczone.")
-st.download_button("Pobierz kupon (JSON)",data=json.dumps(picks,ensure_ascii=False,indent=2),file_name="nba-live-kupon.json",mime="application/json")
+st.caption("Pobierz JSON, aby zachować wszystkie kupony. Dane sesji Streamlit mogą zostać wyczyszczone.")
+st.download_button("Pobierz wszystkie kupony (JSON)",data=json.dumps(picks,ensure_ascii=False,indent=2),file_name="nba-live-kupon.json",mime="application/json")
 restore=st.file_uploader("Wczytaj zapisany kupon JSON",type=["json"])
 if restore:
     try:
