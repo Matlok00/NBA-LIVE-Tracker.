@@ -1,4 +1,5 @@
 import json
+import base64
 import re
 from datetime import datetime
 from io import BytesIO
@@ -34,6 +35,61 @@ if "active_coupon" not in st.session_state:
     st.session_state.active_coupon = "Kupon 1"
 if "ocr_text" not in st.session_state:
     st.session_state.ocr_text = ""
+
+GITHUB_OWNER = "Matlok00"
+GITHUB_REPO = "NBA-LIVE-Tracker."
+GITHUB_DATA_PATH = "data/live_data.json"
+
+def github_headers():
+    token = st.secrets.get("GITHUB_TOKEN", "")
+    if not token:
+        return None
+    return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+
+def persist_data():
+    headers = github_headers()
+    if not headers:
+        return False, "Brak GITHUB_TOKEN w Streamlit Secrets."
+    url = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/contents/{GITHUB_DATA_PATH}"
+    payload = {"picks": st.session_state.picks, "coupons": st.session_state.coupons, "active_coupon": st.session_state.active_coupon}
+    encoded = base64.b64encode(json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")
+    existing = requests.get(url, headers=headers, timeout=15)
+    body = {"message": "Save NBA LIVE Tracker data", "content": encoded, "branch": "main"}
+    if existing.status_code == 200:
+        body["sha"] = existing.json()["sha"]
+    elif existing.status_code != 404:
+        return False, f"GitHub odrzucił odczyt danych: {existing.status_code}"
+    saved = requests.put(url, headers=headers, json=body, timeout=20)
+    if saved.status_code not in (200, 201):
+        return False, f"GitHub odrzucił zapis danych: {saved.status_code} — {saved.text[:250]}"
+    return True, "Zapisano"
+
+def load_persistent_data():
+    headers = github_headers()
+    if not headers:
+        return False, "Brak GITHUB_TOKEN w Streamlit Secrets."
+    url = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/contents/{GITHUB_DATA_PATH}"
+    response = requests.get(url, headers=headers, timeout=15)
+    if response.status_code == 404:
+        return True, "Brak wcześniejszego zapisu — zaczynamy nowy kupon."
+    if response.status_code != 200:
+        return False, f"Nie udało się pobrać danych z GitHub: {response.status_code}"
+    try:
+        saved = json.loads(base64.b64decode(response.json()["content"]).decode("utf-8"))
+        st.session_state.picks = saved.get("picks", [])
+        st.session_state.coupons = saved.get("coupons", ["Kupon 1"]) or ["Kupon 1"]
+        st.session_state.active_coupon = saved.get("active_coupon", st.session_state.coupons[0])
+        if st.session_state.active_coupon not in st.session_state.coupons:
+            st.session_state.active_coupon = st.session_state.coupons[0]
+        st.session_state.coupon_selector = st.session_state.active_coupon
+        return True, "Wczytano zapisane kupony."
+    except Exception as exc:
+        return False, f"Nie udało się odczytać zapisu: {exc}"
+
+if "persistent_loaded" not in st.session_state:
+    _, persistence_message = load_persistent_data()
+    st.session_state.persistent_loaded = True
+    st.session_state.persistence_message = persistence_message
 
 def combined_odds(picks):
     if not picks or any(not p.get("odds") for p in picks):
@@ -115,9 +171,11 @@ def render_pick_card(pick, index):
                         pick["state"]="hit"
                     pick["updated"]=datetime.now().strftime("%H:%M:%S")
                     st.session_state.picks[index]=pick
+                    persist_data()
                     st.rerun()
                 if delete:
                     st.session_state.picks.pop(index)
+                    persist_data()
                     st.rerun()
 
 def parse_coupon_text(text):
@@ -188,6 +246,10 @@ def run_ocr(uploaded_file):
 
 st.title("🏀 NBA LIVE Tracker")
 st.caption("Panel do monitorowania wielu kuponów NBA Player Props")
+if github_headers():
+    st.caption("☁️ Automatyczny zapis kuponów: aktywny")
+else:
+    st.warning("Automatyczny zapis wymaga jednorazowego dodania GITHUB_TOKEN w Streamlit Cloud → App → Settings → Secrets.")
 
 st.subheader("🎟️ Twoje kupony")
 sel_col, new_col = st.columns([3, 2])
@@ -204,6 +266,7 @@ with new_col:
             st.session_state.coupons.append(name)
             st.session_state.active_coupon = name
             st.session_state.coupon_selector = name
+            persist_data()
             st.rerun()
         elif name:
             st.warning("Kupon o takiej nazwie już istnieje.")
@@ -243,6 +306,8 @@ if uploaded:
                     "state": "pending", "updated": None
                 })
                 added += 1
+            if added:
+                persist_data()
             st.session_state.ocr_added = added
             st.session_state.ocr_skipped = skipped
             if not st.session_state.ocr_text.strip():
@@ -283,6 +348,7 @@ with st.form("add_pick", clear_on_submit=True):
             st.error("Podaj nazwisko zawodnika.")
         else:
             st.session_state.picks.append({"player":player.strip(),"team":team.strip(),"opp":opponent.strip(),"coupon":st.session_state.active_coupon,"market":market,"line":float(line),"odds":float(odds) if odds>0 else None,"current":None,"state":"pending","updated":None})
+            persist_data()
             st.rerun()
 
 all_picks = st.session_state.picks
@@ -293,7 +359,9 @@ st.divider()
 left,right = st.columns([3,1])
 left.subheader("Twoje selekcje")
 if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not picks):
-    st.session_state.picks=[p for p in st.session_state.picks if p.get("coupon", "Kupon 1") != st.session_state.active_coupon]; st.rerun()
+    st.session_state.picks=[p for p in st.session_state.picks if p.get("coupon", "Kupon 1") != st.session_state.active_coupon]
+    persist_data()
+    st.rerun()
 
 if not picks:
     st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
@@ -308,7 +376,9 @@ else:
 
 st.divider()
 st.subheader("💾 Kopia zapasowa")
-st.caption("Pobierz JSON, aby zachować wszystkie kupony. Dane sesji Streamlit mogą zostać wyczyszczone.")
+st.caption("Kupony są automatycznie zapisywane w GitHub. JSON pozostaje dodatkową kopią zapasową.")
+if not github_headers():
+    st.info('W GitHub utwórz token z uprawnieniem Contents: Read and write dla repozytorium. W Streamlit Cloud → Settings → Secrets dodaj: GITHUB_TOKEN = "github_pat_TUTAJ". Nie wklejaj tokena do kodu ani na czacie. Po zapisaniu zrestartuj aplikację.')
 st.download_button("Pobierz wszystkie kupony (JSON)",data=json.dumps(all_picks,ensure_ascii=False,indent=2),file_name="nba-live-kupon.json",mime="application/json")
 restore=st.file_uploader("Wczytaj zapisany kupon JSON",type=["json"])
 if restore:
@@ -320,6 +390,7 @@ if restore:
             st.session_state.coupons = coupon_names
             st.session_state.active_coupon = coupon_names[0]
             st.session_state.coupon_selector = coupon_names[0]
+            persist_data()
             st.success("Wszystkie kupony wczytane."); st.rerun()
         else: st.error("Nieprawidłowy format pliku.")
     except Exception: st.error("Nie udało się odczytać pliku JSON.")
