@@ -24,15 +24,34 @@ st.markdown("""
 div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-radius:16px;padding:16px}
 .stButton>button,.stDownloadButton>button {background:#a85be8;color:#100819;border:0;border-radius:10px;font-weight:700}
 .stButton>button:hover,.stDownloadButton>button:hover {background:#c58aff;color:#100819;border:0}
-@media (max-width: 700px) {
-  [class*="st-key-pick_row_"] > div > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {
-    display:flex!important; flex-wrap:nowrap!important; gap:8px!important;
-  }
-  [class*="st-key-pick_row_"] > div > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="column"] {
-    min-width:0!important; width:50%!important; flex:1 1 50%!important;
-  }
-  [class*="st-key-pick_row_"] { min-width:0!important; }
+/* Keep exactly two pick cards side by side on narrow phone screens. */
+[class*="st-key-pick_row_"] {
+  width:100%!important;
+  min-width:0!important;
 }
+[class*="st-key-pick_row_"] [data-testid="stHorizontalBlock"] {
+  display:flex!important;
+  flex-direction:row!important;
+  flex-wrap:nowrap!important;
+  align-items:stretch!important;
+  gap:8px!important;
+  width:100%!important;
+}
+[class*="st-key-pick_row_"] [data-testid="column"] {
+  display:block!important;
+  flex:0 0 calc(50% - 4px)!important;
+  width:calc(50% - 4px)!important;
+  min-width:0!important;
+  max-width:calc(50% - 4px)!important;
+}
+[class*="st-key-pick_row_"] [data-testid="stVerticalBlock"] {
+  min-width:0!important;
+}
+[class*="st-key-pick_row_"] [data-testid="stMarkdown"],
+[class*="st-key-pick_row_"] [data-testid="stCaptionContainer"] {
+  overflow-wrap:anywhere!important;
+}
+
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 hr {border-color:#48265f}
 </style>
@@ -504,19 +523,6 @@ if uploaded:
                 st.rerun()
         except Exception as e:
             st.error(f"Nie udało się odczytać obrazu: {e}")
-
-if st.session_state.ocr_text:
-    st.text_area("Tekst odczytany przez OCR — możesz go poprawić", key="ocr_text", height=220)
-    parsed = parse_coupon_text(st.session_state.ocr_text)
-    st.markdown("**Odczytane selekcje:**")
-    if not parsed:
-        st.warning("Nie udało się rozpoznać selekcji. Sprawdź jakość screenshotu lub dodaj typ ręcznie.")
-    else:
-        for idx, item in enumerate(parsed):
-            market_label = item["market"] or "RYNEK DO SPRAWDZENIA"
-            st.write(f"{idx+1}. **{item['player']}** — {market_label} {item['line']:g}")
-    st.caption("OCR może pomylić znaki. Zweryfikuj nazwisko, rynek, linię i kurs. W MyCombi kurs całego zestawu nie jest przypisywany do pojedynczych selekcji.")
-    st.download_button("Pobierz odczytany tekst", data=st.session_state.ocr_text, file_name="odczyt-kuponu.txt", mime="text/plain")
 
 st.divider()
 st.subheader("➕ Dodaj selekcję")
