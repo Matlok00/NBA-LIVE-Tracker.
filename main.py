@@ -6,6 +6,7 @@ from io import BytesIO
 import streamlit as st
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 import pytesseract
+import requests
 
 st.set_page_config(page_title="NBA LIVE Tracker", page_icon="🏀", layout="centered")
 
@@ -49,6 +50,75 @@ def status_for(p):
     if p["current"] >= p["line"]: return "LINIA ZROBIONA"
     return {"risk":"ZAGROŻONY","pace":"DOBRE TEMPO"}.get(p["state"],"W TRAKCIE")
 
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def player_headshot(player_name):
+    try:
+        response = requests.get(
+            "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/athletes",
+            params={"limit": 10, "search": player_name},
+            timeout=5,
+            headers={"User-Agent": "Mozilla/5.0"}
+        )
+        response.raise_for_status()
+        athletes = response.json().get("items", [])
+        wanted = re.sub(r"[^a-z]", "", player_name.lower())
+        for athlete in athletes:
+            candidate = re.sub(r"[^a-z]", "", athlete.get("displayName", "").lower())
+            if candidate == wanted:
+                return athlete.get("headshot", {}).get("href")
+        return None
+    except Exception:
+        return None
+
+def render_pick_card(pick, index):
+    current = pick.get("current")
+    line_value = float(pick["line"])
+    pct = min(100, max(0, float(current) / line_value * 100)) if current is not None and line_value else 0
+    status = status_for(pick)
+    color = "#39d98a" if status in ("TRAFIONY", "LINIA ZROBIONA") else "#ffbd4a" if status == "ZAGROŻONY" else "#b56cff"
+    photo = player_headshot(pick["player"])
+    with st.container(border=True):
+        image_col, info_col, value_col = st.columns([1, 3, 1.4], vertical_alignment="center")
+        with image_col:
+            if photo:
+                st.image(photo, use_container_width=True)
+            else:
+                initials = "".join(part[0] for part in pick["player"].split()[:2]).upper()
+                st.markdown(f'<div style="height:84px;border-radius:12px;background:#321548;border:1px solid #70408c;display:flex;align-items:center;justify-content:center;color:#fff;font-size:25px;font-weight:800">{initials}</div>', unsafe_allow_html=True)
+        with info_col:
+            st.markdown(f"**{pick['player']}**")
+            st.caption(f"{pick.get('team') or '—'} vs {pick.get('opp') or '—'}")
+            st.markdown(f"**{pick['market']} · linia {line_value:g}**")
+            st.markdown(f"<span style='color:{color};font-weight:800'>● {status}</span>", unsafe_allow_html=True)
+        with value_col:
+            st.caption("WYNIK LIVE")
+            live_value = f"{float(current):g}" if current is not None else "—"
+            st.markdown(f"<div style='font-size:26px;font-weight:900;color:#fff'>{live_value}<span style='font-size:14px;color:#b9a7ca'> / {line_value:g}</span></div>", unsafe_allow_html=True)
+            if pick.get("odds"):
+                st.caption(f"Kurs {float(pick['odds']):.2f}")
+        st.markdown(f'<div style="height:8px;background:#281936;border-radius:20px;overflow:hidden;margin:5px 0 12px"><div style="height:8px;width:{pct:.1f}%;background:linear-gradient(90deg,#873bd1,#c58aff);border-radius:20px"></div></div>', unsafe_allow_html=True)
+        with st.expander("✏️ Aktualizuj wynik / edytuj typ"):
+            with st.form(f"update_{index}"):
+                x,y=st.columns(2)
+                current_input=x.number_input(f"Aktualne {pick['market']}",min_value=0.0,step=1.0,value=float(pick["current"] or 0),key=f"cur_{index}")
+                labels=["W trakcie","Dobre tempo","Zagrożony","Trafiony","Nietrafiony"]
+                state_input=y.selectbox("Status ręczny",labels,index={"pending":0,"pace":1,"risk":2,"hit":3,"miss":4}.get(pick["state"],0),key=f"state_{index}")
+                u,v=st.columns(2)
+                save=u.form_submit_button("Zapisz wynik",use_container_width=True)
+                delete=v.form_submit_button("Usuń typ",use_container_width=True)
+                if save:
+                    pick["current"]=float(current_input)
+                    pick["state"]={"W trakcie":"pending","Dobre tempo":"pace","Zagrożony":"risk","Trafiony":"hit","Nietrafiony":"miss"}[state_input]
+                    if pick["current"]>=pick["line"]:
+                        pick["state"]="hit"
+                    pick["updated"]=datetime.now().strftime("%H:%M:%S")
+                    st.session_state.picks[index]=pick
+                    st.rerun()
+                if delete:
+                    st.session_state.picks.pop(index)
+                    st.rerun()
 
 def parse_coupon_text(text):
     lines = [re.sub(r"\s+", " ", x).strip() for x in text.splitlines() if x.strip()]
@@ -217,32 +287,7 @@ if not picks:
     st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
 else:
     for i,p in [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]:
-        with st.container(border=True):
-            detail=f"{p.get('team') or '—'} vs {p.get('opp') or '—'}"
-            if p.get("odds"): detail += f" · kurs {p['odds']:.2f}"
-            st.markdown(f"**{p['player']} — {p['market']} {p['line']}**  \n{detail}")
-            st.markdown(f"**Status: {status_for(p)}**")
-            if p["current"] is None:
-                st.caption("Postęp: brak danych")
-            else:
-                pct=min(100,max(0,p["current"]/p["line"]*100))
-                st.progress(int(pct),text=f"Postęp: {p['current']:g} / {p['line']:g} · brakuje: {max(0,p['line']-p['current']):g}")
-            with st.form(f"update_{i}"):
-                x,y=st.columns(2)
-                current=x.number_input(f"Aktualne {p['market']}",min_value=0.0,step=1.0,value=float(p["current"] or 0),key=f"cur_{i}")
-                labels=["W trakcie","Dobre tempo","Zagrożony","Trafiony","Nietrafiony"]
-                state=y.selectbox("Status ręczny",labels,index={"pending":0,"pace":1,"risk":2,"hit":3,"miss":4}.get(p["state"],0),key=f"state_{i}")
-                u,v=st.columns(2)
-                save=u.form_submit_button("Zapisz statystyki",use_container_width=True)
-                delete=v.form_submit_button("Usuń selekcję",use_container_width=True)
-                if save:
-                    p["current"]=float(current)
-                    p["state"]={"W trakcie":"pending","Dobre tempo":"pace","Zagrożony":"risk","Trafiony":"hit","Nietrafiony":"miss"}[state]
-                    if p["current"]>=p["line"]: p["state"]="hit"
-                    p["updated"]=datetime.now().strftime("%H:%M:%S")
-                    st.session_state.picks[i]=p; st.rerun()
-                if delete:
-                    st.session_state.picks.pop(i); st.rerun()
+        render_pick_card(p, i)
 
 st.divider()
 st.subheader("💾 Kopia zapasowa")
