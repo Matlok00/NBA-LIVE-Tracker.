@@ -124,35 +124,48 @@ def parse_boxscore_player_stats(summary):
             for athlete in stat_group.get("athletes", []) or []:
                 athlete_info = athlete.get("athlete", {}) or {}
                 values = athlete.get("stats", []) or []
-                raw = dict(zip(names, values))
-                fg_attempts = None
-                three_made = None
-                for key in ("FG", "fieldGoalsMade-fieldGoalsAttempted"):
-                    if key in raw:
-                        parts = re.findall(r"\d+", str(raw[key]))
+                raw = {str(k).strip().upper(): v for k, v in zip(names, values)}
+
+                def get_stat(*keys):
+                    for key in keys:
+                        value = raw.get(key.upper())
+                        if value is not None and str(value).strip() not in ("", "-", "--"):
+                            return stat_number(value)
+                    return None
+
+                def made_attempted(*keys):
+                    for key in keys:
+                        value = raw.get(key.upper())
+                        if value is None:
+                            continue
+                        parts = re.findall(r"\d+", str(value))
                         if len(parts) >= 2:
-                            fg_attempts = float(parts[1])
-                            break
-                for key in ("3PT", "threePointFieldGoalsMade-threePointFieldGoalsAttempted"):
-                    if key in raw:
-                        parts = re.findall(r"\d+", str(raw[key]))
-                        if parts:
-                            three_made = float(parts[0])
-                            break
+                            return float(parts[0]), float(parts[1])
+                    return None, None
+
+                fg_made, fg_attempted = made_attempted("FG", "FIELD GOALS")
+                three_made, _ = made_attempted("3PT", "3P", "THREE POINTERS")
+                if three_made is None:
+                    three_made = get_stat("3PM", "THREES MADE")
+
+                pts = get_stat("PTS", "POINTS")
+                reb = get_stat("REB", "REBOUNDS", "TOT")
+                ast = get_stat("AST", "ASSISTS")
                 stats = {
-                    "PTS": stat_number(raw.get("PTS") or raw.get("points")),
-                    "REB": stat_number(raw.get("REB") or raw.get("rebounds")),
-                    "AST": stat_number(raw.get("AST") or raw.get("assists")),
+                    "PTS": pts,
+                    "REB": reb,
+                    "AST": ast,
                     "3PM": three_made,
-                    "FGA": fg_attempts,
-                    "STL": stat_number(raw.get("STL") or raw.get("steals")),
-                    "BLK": stat_number(raw.get("BLK") or raw.get("blocks")),
+                    "FGA": fg_attempted if fg_attempted is not None else get_stat("FGA", "FIELD GOAL ATTEMPTS"),
+                    "STL": get_stat("STL", "ST", "STEALS"),
+                    "BLK": get_stat("BLK", "BS", "BLOCKS"),
                 }
-                if stats["PTS"] is None:
+                # Nie odrzucaj zawodnika tylko dlatego, że ma jeszcze 0 punktów.
+                if all(value is None for value in stats.values()):
                     continue
-                stats["PRA"] = stats["PTS"] + (stats["REB"] or 0) + (stats["AST"] or 0)
-                stats["PR"] = stats["PTS"] + (stats["REB"] or 0)
-                stats["PA"] = stats["PTS"] + (stats["AST"] or 0)
+                stats["PRA"] = (pts or 0) + (reb or 0) + (ast or 0) if any(v is not None for v in (pts, reb, ast)) else None
+                stats["PR"] = (pts or 0) + (reb or 0) if pts is not None or reb is not None else None
+                stats["PA"] = (pts or 0) + (ast or 0) if pts is not None or ast is not None else None
                 output.append({
                     "name": athlete_info.get("displayName") or athlete_info.get("fullName") or athlete.get("displayName") or "",
                     "team": team.get("abbreviation") or team.get("shortDisplayName") or "",
