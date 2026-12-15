@@ -8,6 +8,8 @@ import streamlit as st
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 import pytesseract
 import requests
+from streamlit_autorefresh import st_autorefresh
+import unicodedata
 
 st.set_page_config(page_title="NBA LIVE Tracker", page_icon="🏀", layout="centered")
 
@@ -90,6 +92,141 @@ if "persistent_loaded" not in st.session_state:
     _, persistence_message = load_persistent_data()
     st.session_state.persistent_loaded = True
     st.session_state.persistence_message = persistence_message
+
+def normalize_player_name(value):
+    value = unicodedata.normalize("NFKD", str(value or ""))
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+def stat_number(value):
+    if value is None:
+        return None
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value))
+    return float(match.group(0)) if match else None
+
+def parse_boxscore_player_stats(summary):
+    output = []
+    box = summary.get("boxscore", {})
+    for team_group in box.get("players", []) or []:
+        team = team_group.get("team", {}) or {}
+        for stat_group in team_group.get("statistics", []) or []:
+            names = stat_group.get("names", []) or []
+            for athlete in stat_group.get("athletes", []) or []:
+                athlete_info = athlete.get("athlete", {}) or {}
+                values = athlete.get("stats", []) or []
+                raw = dict(zip(names, values))
+                fg_attempts = None
+                three_made = None
+                for key in ("FG", "fieldGoalsMade-fieldGoalsAttempted"):
+                    if key in raw:
+                        parts = re.findall(r"\d+", str(raw[key]))
+                        if len(parts) >= 2:
+                            fg_attempts = float(parts[1])
+                            break
+                for key in ("3PT", "threePointFieldGoalsMade-threePointFieldGoalsAttempted"):
+                    if key in raw:
+                        parts = re.findall(r"\d+", str(raw[key]))
+                        if parts:
+                            three_made = float(parts[0])
+                            break
+                stats = {
+                    "PTS": stat_number(raw.get("PTS") or raw.get("points")),
+                    "REB": stat_number(raw.get("REB") or raw.get("rebounds")),
+                    "AST": stat_number(raw.get("AST") or raw.get("assists")),
+                    "3PM": three_made,
+                    "FGA": fg_attempts,
+                    "STL": stat_number(raw.get("STL") or raw.get("steals")),
+                    "BLK": stat_number(raw.get("BLK") or raw.get("blocks")),
+                }
+                if stats["PTS"] is None:
+                    continue
+                stats["PRA"] = stats["PTS"] + (stats["REB"] or 0) + (stats["AST"] or 0)
+                stats["PR"] = stats["PTS"] + (stats["REB"] or 0)
+                stats["PA"] = stats["PTS"] + (stats["AST"] or 0)
+                output.append({
+                    "name": athlete_info.get("displayName") or athlete_info.get("fullName") or athlete.get("displayName") or "",
+                    "team": team.get("abbreviation") or team.get("shortDisplayName") or "",
+                    "stats": stats,
+                })
+    return output
+
+@st.cache_data(ttl=8, show_spinner=False)
+def fetch_live_nba_stats():
+    base = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        board_response = requests.get(f"{base}/scoreboard", headers=headers, timeout=8)
+        board_response.raise_for_status()
+        events = board_response.json().get("events", []) or []
+    except Exception as exc:
+        return {}, f"Nie można pobrać terminarza LIVE: {exc}"
+
+    live_players = {}
+    errors = []
+    for event in events:
+        status = event.get("status", {}).get("type", {}) or {}
+        state = status.get("state", "")
+        completed = bool(status.get("completed", False))
+        if state != "in" and not completed:
+            continue
+        competitors = event.get("competitions", [{}])[0].get("competitors", [])
+        home = next((c.get("team", {}).get("abbreviation", "") for c in competitors if c.get("homeAway") == "home"), "")
+        away = next((c.get("team", {}).get("abbreviation", "") for c in competitors if c.get("homeAway") == "away"), "")
+        try:
+            response = requests.get(f"{base}/summary", params={"event": event.get("id")}, headers=headers, timeout=8)
+            response.raise_for_status()
+            players = parse_boxscore_player_stats(response.json())
+            for player in players:
+                key = normalize_player_name(player["name"])
+                if key:
+                    live_players.setdefault(key, []).append({
+                        **player,
+                        "opponent": away if player["team"] == home else home,
+                        "game_state": "final" if completed else "live",
+                        "event_id": event.get("id"),
+                    })
+        except Exception as exc:
+            errors.append(f"{event.get('name', 'mecz')}: {exc}")
+    return live_players, ("; ".join(errors) if errors else None)
+
+def update_picks_from_live():
+    if not st.session_state.picks:
+        return 0, None
+    live_players, error = fetch_live_nba_stats()
+    changed = 0
+    completed_changed = False
+    for pick in st.session_state.picks:
+        candidates = live_players.get(normalize_player_name(pick.get("player")), [])
+        if pick.get("team"):
+            team_code = str(pick["team"]).strip().upper()
+            candidates = [p for p in candidates if p["team"].upper() == team_code]
+        if len(candidates) != 1:
+            continue
+        player_data = candidates[0]
+        value = player_data["stats"].get(pick.get("market"))
+        if value is None:
+            continue
+        old_value = pick.get("current")
+        old_state = pick.get("state")
+        pick["current"] = float(value)
+        pick["team"] = pick.get("team") or player_data["team"]
+        pick["opp"] = pick.get("opp") or player_data["opponent"]
+        pick["live_source"] = "ESPN"
+        pick["live_status"] = player_data["game_state"]
+        pick["live_updated"] = datetime.now().strftime("%H:%M:%S")
+        if player_data["game_state"] == "final":
+            pick["state"] = "hit" if value >= float(pick["line"]) else "miss"
+            if old_state != pick["state"] or old_value != float(value):
+                completed_changed = True
+        if old_value != float(value) or old_state != pick.get("state"):
+            changed += 1
+    if completed_changed and github_headers():
+        persist_data()
+    return changed, error
+
+# Wymusza ponowne pobranie danych co 10 sekund; cache API ma krótsze TTL.
+st_autorefresh(interval=10_000, key="nba_live_auto_refresh")
+live_updated_count, live_fetch_error = update_picks_from_live()
 
 def combined_odds(picks):
     if not picks or any(not p.get("odds") for p in picks):
@@ -246,6 +383,10 @@ def run_ocr(uploaded_file):
 
 st.title("🏀 NBA LIVE Tracker")
 st.caption("Panel do monitorowania wielu kuponów NBA Player Props")
+if live_fetch_error:
+    st.caption(f"⚠️ Problem z pobraniem LIVE: {live_fetch_error}")
+else:
+    st.caption(f"🟣 ESPN LIVE · automatyczne odświeżanie co 10 s · aktualizacja: {datetime.now().strftime('%H:%M:%S')} · zmienione wyniki: {live_updated_count}")
 if github_headers():
     st.caption("☁️ Automatyczny zapis kuponów: aktywny")
 else:
