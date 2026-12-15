@@ -10,7 +10,6 @@ import pytesseract
 import requests
 from streamlit_autorefresh import st_autorefresh
 import unicodedata
-from difflib import SequenceMatcher
 
 st.set_page_config(page_title="NBA LIVE Tracker", page_icon="🏀", layout="centered")
 
@@ -53,6 +52,9 @@ div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-ra
 }
 
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
+
+div[data-testid="stExpander"] {background:rgba(22,10,32,.55);border:1px solid #48265f;border-radius:14px}
+div[data-testid="stExpander"] details summary {font-weight:800;color:#ead8ff}
 hr {border-color:#48265f}
 </style>
 """, unsafe_allow_html=True)
@@ -64,8 +66,6 @@ if "coupons" not in st.session_state:
     st.session_state.coupons = ["Kupon 1"]
 if "active_coupon" not in st.session_state:
     st.session_state.active_coupon = "Kupon 1"
-if "ocr_text" not in st.session_state:
-    st.session_state.ocr_text = ""
 
 GITHUB_OWNER = "Matlok00"
 GITHUB_REPO = "NBA-LIVE-Tracker."
@@ -295,85 +295,102 @@ def combined_odds(picks):
         result *= float(p["odds"])
     return f"{result:.2f}"
 
-def status_for(p):
-    if p["state"] == "hit": return "TRAFIONY"
-    if p["state"] == "miss": return "NIETRAFIONY"
-    if p.get("current") is None: return "BRAK DANYCH"
-    if p["current"] >= p["line"]: return "LINIA ZROBIONA"
-    return {"risk":"ZAGROŻONY","pace":"DOBRE TEMPO"}.get(p["state"],"W TRAKCIE")
+def pace_assessment(p):
+    current = p.get("current")
+    line = float(p.get("line") or 0)
+    final_game = p.get("live_status") == "final"
+    if current is None or line <= 0:
+        return "OCZEKUJE NA LIVE", "#b56cff", 0.0
+    current = float(current)
+    progress = min(100.0, max(0.0, current / line * 100.0))
 
+    if final_game:
+        if current >= line:
+            return "TRAFIONY", "#39d98a", 100.0
+        return "NIETRAFIONY", "#ff5c6c", progress
+    if current >= line:
+        return "LINIA ZROBIONA", "#39d98a", 100.0
 
+    # Estimate expected statistical progress from elapsed regulation time.
+    # This is a pacing indicator, not a prediction of the final result.
+    clock = str(p.get("game_clock") or "")
+    match = re.search(r"(Q[1-4]|OT[0-9]*|OT)\\s*[·-]\\s*(\\d{1,2}):(\\d{2})", clock, re.I)
+    if not match:
+        if "PRZERWA" in clock.upper():
+            elapsed = 0.5
+        else:
+            return "W TRAKCIE", "#b56cff", progress
+    else:
+        period_label = match.group(1).upper()
+        remaining = int(match.group(2)) * 60 + int(match.group(3))
+        if period_label.startswith("OT"):
+            return ("DOBRE TEMPO" if progress >= 75 else "NA GRANICY" if progress >= 40 else "SŁABE TEMPO",
+                    "#39d98a" if progress >= 75 else "#ffbd4a" if progress >= 40 else "#ff5c6c", progress)
+        quarter = int(period_label[1])
+        elapsed_seconds = (quarter - 1) * 720 + (720 - remaining)
+        elapsed = min(1.0, max(0.0, elapsed_seconds / 2880.0))
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def player_headshot(player_name):
-    try:
-        response = requests.get(
-            "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/athletes",
-            params={"limit": 25, "search": player_name},
-            timeout=7,
-            headers={"User-Agent": "Mozilla/5.0"}
-        )
-        response.raise_for_status()
-        athletes = response.json().get("items", [])
-        wanted = normalize_player_name(player_name)
-        if not wanted:
-            return None
-        best_url = None
-        best_score = 0.0
-        for athlete in athletes:
-            candidate_name = athlete.get("displayName") or athlete.get("fullName") or ""
-            candidate = normalize_player_name(candidate_name)
-            if not candidate:
-                continue
-            score = SequenceMatcher(None, wanted, candidate).ratio()
-            if wanted in candidate or candidate in wanted:
-                score = max(score, 0.90)
-            photo_url = (athlete.get("headshot") or {}).get("href")
-            if photo_url and score > best_score:
-                best_score, best_url = score, photo_url
-        return best_url if best_score >= 0.72 else None
-    except Exception:
-        return None
+    expected = line * max(elapsed, 0.03)
+    ratio = current / expected if expected > 0 else 0
+    if ratio >= 1.0:
+        return "DOBRE TEMPO", "#39d98a", progress
+    if ratio >= 0.70:
+        return "NA GRANICY", "#ffbd4a", progress
+    return "SŁABE TEMPO", "#ff5c6c", progress
+
 
 def render_pick_card(pick, index):
     current = pick.get("current")
     line_value = float(pick["line"])
-    pct = min(100, max(0, float(current) / line_value * 100)) if current is not None and line_value else 0
-    status = status_for(pick)
-    color = "#39d98a" if status in ("TRAFIONY", "LINIA ZROBIONA") else "#ffbd4a" if status == "ZAGROŻONY" else "#b56cff"
-    photo = player_headshot(pick["player"])
+    status, color, pct = pace_assessment(pick)
     with st.container(border=True):
-        info_col, value_col = st.columns([3, 1.4], vertical_alignment="center")
-        with info_col:
-            st.markdown(f"**{pick['player']}**")
-            st.caption(f"{pick.get('team') or '—'} vs {pick.get('opp') or '—'}")
-            clock_label = pick.get("game_clock") or ("KONIEC" if pick.get("live_status") == "final" else "OCZEKUJE NA LIVE")
-            st.markdown(f"<span style='color:#d7a8ff;font-weight:800'>⏱ {clock_label}</span>", unsafe_allow_html=True)
-            st.markdown(f"**{pick['market']} · linia {line_value:g}**")
-            st.markdown(f"<span style='color:{color};font-weight:800'>● {status}</span>", unsafe_allow_html=True)
-        with value_col:
-            st.caption("WYNIK LIVE")
-            live_value = f"{float(current):g}" if current is not None else "—"
-            st.markdown(f"<div style='font-size:26px;font-weight:900;color:#fff'>{live_value}<span style='font-size:14px;color:#b9a7ca'> / {line_value:g}</span></div>", unsafe_allow_html=True)
-            if pick.get("odds"):
-                st.caption(f"Kurs {float(pick['odds']):.2f}")
-        st.markdown(f'<div style="height:8px;background:#281936;border-radius:20px;overflow:hidden;margin:5px 0 12px"><div style="height:8px;width:{pct:.1f}%;background:linear-gradient(90deg,#873bd1,#c58aff);border-radius:20px"></div></div>', unsafe_allow_html=True)
+        st.markdown(f"**{pick['player']}**")
+        st.caption(f"{pick.get('team') or '—'} vs {pick.get('opp') or '—'}")
+        clock_label = pick.get("game_clock") or ("KONIEC" if pick.get("live_status") == "final" else "OCZEKUJE NA LIVE")
+        st.markdown(f"<span style='color:#d7a8ff;font-weight:800'>⏱ {clock_label}</span>", unsafe_allow_html=True)
+        st.markdown(f"**{pick['market']} · linia {line_value:g}**")
+
+        live_value = f"{float(current):g}" if current is not None else "—"
+        st.markdown(
+            f"<div style='display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin:5px 0 2px'>"
+            f"<span style='font-size:27px;font-weight:900;color:#fff'>{live_value}</span>"
+            f"<span style='font-size:14px;color:#b9a7ca'>/ {line_value:g}</span>"
+            f"<span style='font-size:11px;color:#b9a7ca;margin-left:auto'>WYNIK LIVE</span></div>",
+            unsafe_allow_html=True
+        )
+        st.markdown(f"<span style='color:{color};font-weight:800'>● {status}</span>", unsafe_allow_html=True)
+        st.markdown(
+            f'<div style="height:9px;background:#281936;border-radius:20px;overflow:hidden;margin:7px 0 12px">'
+            f'<div style="height:9px;width:{pct:.1f}%;background:{color};border-radius:20px"></div></div>',
+            unsafe_allow_html=True
+        )
+        if pick.get("odds"):
+            st.caption(f"Kurs {float(pick['odds']):.2f}")
+
         with st.expander("✏️ Aktualizuj wynik / edytuj typ"):
             with st.form(f"update_{index}"):
-                x,y=st.columns(2)
-                current_input=x.number_input(f"Aktualne {pick['market']}",min_value=0.0,step=1.0,value=float(pick["current"] or 0),key=f"cur_{index}")
-                labels=["W trakcie","Dobre tempo","Zagrożony","Trafiony","Nietrafiony"]
-                state_input=y.selectbox("Status ręczny",labels,index={"pending":0,"pace":1,"risk":2,"hit":3,"miss":4}.get(pick["state"],0),key=f"state_{index}")
-                u,v=st.columns(2)
-                save=u.form_submit_button("Zapisz wynik",use_container_width=True)
-                delete=v.form_submit_button("Usuń typ",use_container_width=True)
+                x, y = st.columns(2)
+                current_input = x.number_input(
+                    f"Aktualne {pick['market']}", min_value=0.0, step=1.0,
+                    value=float(pick["current"] or 0), key=f"cur_{index}"
+                )
+                labels = ["W trakcie", "Dobre tempo", "Zagrożony", "Trafiony", "Nietrafiony"]
+                state_input = y.selectbox(
+                    "Status ręczny", labels,
+                    index={"pending":0,"pace":1,"risk":2,"hit":3,"miss":4}.get(pick["state"],0),
+                    key=f"state_{index}"
+                )
+                u, v = st.columns(2)
+                save = u.form_submit_button("Zapisz wynik", use_container_width=True)
+                delete = v.form_submit_button("Usuń typ", use_container_width=True)
                 if save:
-                    pick["current"]=float(current_input)
-                    pick["state"]={"W trakcie":"pending","Dobre tempo":"pace","Zagrożony":"risk","Trafiony":"hit","Nietrafiony":"miss"}[state_input]
-                    if pick["current"]>=pick["line"]:
-                        pick["state"]="hit"
-                    pick["updated"]=datetime.now().strftime("%H:%M:%S")
-                    st.session_state.picks[index]=pick
+                    pick["current"] = float(current_input)
+                    pick["state"] = {"W trakcie":"pending","Dobre tempo":"pace","Zagrożony":"risk","Trafiony":"hit","Nietrafiony":"miss"}[state_input]
+                    # Do not mark a live selection as won merely because it temporarily crossed the line.
+                    if pick.get("live_status") == "final":
+                        pick["state"] = "hit" if pick["current"] >= line_value else "miss"
+                    pick["updated"] = datetime.now().strftime("%H:%M:%S")
+                    st.session_state.picks[index] = pick
                     persist_data()
                     st.rerun()
                 if delete:
@@ -458,136 +475,146 @@ if github_headers():
 else:
     st.caption("☁️ Automatyczny zapis kuponów wymaga konfiguracji tokena GitHub.")
 
-st.subheader("🎟️ Twoje kupony")
-sel_col, new_col = st.columns([3, 2])
-with sel_col:
-    if st.session_state.active_coupon not in st.session_state.coupons:
-        st.session_state.active_coupon = st.session_state.coupons[0]
-    active_coupon = st.selectbox("Aktywny kupon", st.session_state.coupons, key="coupon_selector", index=st.session_state.coupons.index(st.session_state.active_coupon))
-    st.session_state.active_coupon = active_coupon
-with new_col:
-    new_coupon_name = st.text_input("Nazwa nowego kuponu", placeholder="np. Kupon wieczorny", key="new_coupon_name")
-    if st.button("＋ Utwórz kupon", use_container_width=True):
-        name = new_coupon_name.strip()
-        if name and name not in st.session_state.coupons:
-            st.session_state.coupons.append(name)
-            st.session_state.active_coupon = name
-            st.session_state.coupon_selector = name
-            persist_data()
-            st.rerun()
-        elif name:
-            st.warning("Kupon o takiej nazwie już istnieje.")
+with st.expander("🎟️ Twoje kupony", expanded=true):
+    st.subheader("🎟️ Twoje kupony")
+    sel_col, new_col = st.columns([3, 2])
+    with sel_col:
+        if st.session_state.active_coupon not in st.session_state.coupons:
+            st.session_state.active_coupon = st.session_state.coupons[0]
+        active_coupon = st.selectbox("Aktywny kupon", st.session_state.coupons, key="coupon_selector", index=st.session_state.coupons.index(st.session_state.active_coupon))
+        st.session_state.active_coupon = active_coupon
+    with new_col:
+        new_coupon_name = st.text_input("Nazwa nowego kuponu", placeholder="np. Kupon wieczorny", key="new_coupon_name")
+        if st.button("＋ Utwórz kupon", use_container_width=True):
+            name = new_coupon_name.strip()
+            if name and name not in st.session_state.coupons:
+                st.session_state.coupons.append(name)
+                st.session_state.active_coupon = name
+                st.session_state.coupon_selector = name
+                persist_data()
+                st.rerun()
+            elif name:
+                st.warning("Kupon o takiej nazwie już istnieje.")
+
 
 st.caption(f"Pracujesz teraz na: **{st.session_state.active_coupon}**")
 
-st.subheader("📷 OCR — wczytaj screenshot kuponu")
-st.write("Dodaj screenshot z Betclic. OCR odczyta tekst, a Ty sprawdzisz i poprawisz nazwiska, rynki oraz linie przed dodaniem selekcji.")
-uploaded = st.file_uploader("Wybierz screenshot", type=["png","jpg","jpeg","webp"], key="ocr_upload")
-if uploaded:
-    if st.button("🔎 Odczytaj i automatycznie dodaj typy", use_container_width=True):
-        try:
-            with st.spinner("Odczytuję screenshot i dodaję rozpoznane selekcje..."):
-                st.session_state.ocr_text = run_ocr(uploaded)
-            parsed_now = parse_coupon_text(st.session_state.ocr_text)
-            added = 0
-            skipped = 0
-            for item in parsed_now:
-                if item["market"] is None:
-                    skipped += 1
-                    continue
-                duplicate = any(
-                    p["player"].casefold() == item["player"].casefold()
-                    and p["market"] == item["market"]
-                    and float(p["line"]) == float(item["line"])
-                    for p in st.session_state.picks
-                    if p.get("coupon", "Kupon 1") == st.session_state.active_coupon
-                )
-                if duplicate:
-                    skipped += 1
-                    continue
-                st.session_state.picks.append({
-                    "player": item["player"], "team": "", "opp": "", "coupon": st.session_state.active_coupon,
-                    "market": item["market"], "line": item["line"],
-                    "odds": item["odds"], "current": None,
-                    "state": "pending", "updated": None
-                })
-                added += 1
-            if added:
-                persist_data()
-            st.session_state.ocr_added = added
-            st.session_state.ocr_skipped = skipped
-            if not st.session_state.ocr_text.strip():
-                st.warning("OCR nie rozpoznał tekstu. Spróbuj wyraźniejszego screenshotu.")
-            else:
-                st.success(f"Dodano automatycznie: {added} selekcji. Pominięto: {skipped} (niepewny rynek lub duplikat).")
-                st.rerun()
-        except Exception as e:
-            st.error(f"Nie udało się odczytać obrazu: {e}")
+with st.expander("📷 OCR — wczytaj screenshot kuponu", expanded=false):
+    st.subheader("📷 OCR — wczytaj screenshot kuponu")
+    st.write("Dodaj screenshot z Betclic. OCR odczyta tekst, a Ty sprawdzisz i poprawisz nazwiska, rynki oraz linie przed dodaniem selekcji.")
+    uploaded = st.file_uploader("Wybierz screenshot", type=["png","jpg","jpeg","webp"], key="ocr_upload")
+    if uploaded:
+        if st.button("🔎 Odczytaj i automatycznie dodaj typy", use_container_width=True):
+            try:
+                with st.spinner("Odczytuję screenshot i dodaję rozpoznane selekcje..."):
+                    ocr_text = run_ocr(uploaded)
+                parsed_now = parse_coupon_text(ocr_text)
+                added = 0
+                skipped = 0
+                for item in parsed_now:
+                    if item["market"] is None:
+                        skipped += 1
+                        continue
+                    duplicate = any(
+                        p["player"].casefold() == item["player"].casefold()
+                        and p["market"] == item["market"]
+                        and float(p["line"]) == float(item["line"])
+                        for p in st.session_state.picks
+                        if p.get("coupon", "Kupon 1") == st.session_state.active_coupon
+                    )
+                    if duplicate:
+                        skipped += 1
+                        continue
+                    st.session_state.picks.append({
+                        "player": item["player"], "team": "", "opp": "", "coupon": st.session_state.active_coupon,
+                        "market": item["market"], "line": item["line"],
+                        "odds": item["odds"], "current": None,
+                        "state": "pending", "updated": None
+                    })
+                    added += 1
+                if added:
+                    persist_data()
+                st.session_state.ocr_added = added
+                st.session_state.ocr_skipped = skipped
+                if not ocr_text.strip():
+                    st.warning("OCR nie rozpoznał tekstu. Spróbuj wyraźniejszego screenshotu.")
+                else:
+                    st.success(f"Dodano automatycznie: {added} selekcji. Pominięto: {skipped} (niepewny rynek lub duplikat).")
+                    st.rerun()
+            except Exception as e:
+                st.error(f"Nie udało się odczytać obrazu: {e}")
+
 
 st.divider()
-st.subheader("➕ Dodaj selekcję")
-with st.form("add_pick", clear_on_submit=True):
-    a,b = st.columns(2)
-    player = a.text_input("Zawodnik", placeholder="np. Jayson Tatum")
-    team = a.text_input("Drużyna", placeholder="np. BOS")
-    opponent = b.text_input("Rywal", placeholder="np. NYK")
-    market = b.selectbox("Rynek", MARKETS)
-    c,d = st.columns(2)
-    line = c.number_input("Linia", min_value=0.5, step=0.5, value=25.5)
-    odds = d.number_input("Kurs (0 = brak)", min_value=0.0, step=0.01, value=0.0, format="%.2f")
-    submitted = st.form_submit_button("＋ Dodaj do kuponu", use_container_width=True)
-    if submitted:
-        if not player.strip():
-            st.error("Podaj nazwisko zawodnika.")
-        else:
-            st.session_state.picks.append({"player":player.strip(),"team":team.strip(),"opp":opponent.strip(),"coupon":st.session_state.active_coupon,"market":market,"line":float(line),"odds":float(odds) if odds>0 else None,"current":None,"state":"pending","updated":None})
-            persist_data()
-            st.rerun()
+with st.expander("➕ Dodaj selekcję", expanded=true):
+    st.subheader("➕ Dodaj selekcję")
+    with st.form("add_pick", clear_on_submit=True):
+        a,b = st.columns(2)
+        player = a.text_input("Zawodnik", placeholder="np. Jayson Tatum")
+        team = a.text_input("Drużyna", placeholder="np. BOS")
+        opponent = b.text_input("Rywal", placeholder="np. NYK")
+        market = b.selectbox("Rynek", MARKETS)
+        c,d = st.columns(2)
+        line = c.number_input("Linia", min_value=0.5, step=0.5, value=25.5)
+        odds = d.number_input("Kurs (0 = brak)", min_value=0.0, step=0.01, value=0.0, format="%.2f")
+        submitted = st.form_submit_button("＋ Dodaj do kuponu", use_container_width=True)
+        if submitted:
+            if not player.strip():
+                st.error("Podaj nazwisko zawodnika.")
+            else:
+                st.session_state.picks.append({"player":player.strip(),"team":team.strip(),"opp":opponent.strip(),"coupon":st.session_state.active_coupon,"market":market,"line":float(line),"odds":float(odds) if odds>0 else None,"current":None,"state":"pending","updated":None})
+                persist_data()
+                st.rerun()
+
 
 if uploaded:
     st.image(uploaded, caption="Podgląd screenshotu kuponu", use_container_width=True)
 
 all_picks = st.session_state.picks
 picks = [p for p in all_picks if p.get("coupon", "Kupon 1") == st.session_state.active_coupon]
-st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
-st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
-st.divider()
-left,right = st.columns([3,1])
-left.subheader("Twoje selekcje")
-if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not picks):
-    st.session_state.picks=[p for p in st.session_state.picks if p.get("coupon", "Kupon 1") != st.session_state.active_coupon]
-    persist_data()
-    st.rerun()
+with st.expander("📋 Selekcje — aktywny kupon", expanded=true):
+    st.subheader(f"📋 Selekcje — {st.session_state.active_coupon}")
+    st.caption(f"Liczba selekcji w tym kuponie: {len(picks)}")
+    st.divider()
+    left,right = st.columns([3,1])
+    left.subheader("Twoje selekcje")
+    if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not picks):
+        st.session_state.picks=[p for p in st.session_state.picks if p.get("coupon", "Kupon 1") != st.session_state.active_coupon]
+        persist_data()
+        st.rerun()
 
-if not picks:
-    st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
-else:
-    visible_picks = [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]
-    # Dwie karty w rzędzie na telefonie i większych ekranach.
-    for row_start in range(0, len(visible_picks), 2):
-        with st.container(key=f"pick_row_{row_start}"):
-            card_cols = st.columns(2, gap="small")
-            for col_idx, (global_idx, pick_item) in enumerate(visible_picks[row_start:row_start + 2]):
-                with card_cols[col_idx]:
-                    render_pick_card(pick_item, global_idx)
+    if not picks:
+        st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
+    else:
+        visible_picks = [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]
+        # Dwie karty w rzędzie na telefonie i większych ekranach.
+        for row_start in range(0, len(visible_picks), 2):
+            with st.container(key=f"pick_row_{row_start}"):
+                card_cols = st.columns(2, gap="small")
+                for col_idx, (global_idx, pick_item) in enumerate(visible_picks[row_start:row_start + 2]):
+                    with card_cols[col_idx]:
+                        render_pick_card(pick_item, global_idx)
+
 
 st.divider()
-st.subheader("💾 Kopia zapasowa")
-st.caption("Kupony są automatycznie zapisywane w GitHub. JSON pozostaje dodatkową kopią zapasową.")
-if not github_headers():
-    st.info('W GitHub utwórz token z uprawnieniem Contents: Read and write dla repozytorium. W Streamlit Cloud → Settings → Secrets dodaj: GITHUB_TOKEN = "github_pat_TUTAJ". Nie wklejaj tokena do kodu ani na czacie. Po zapisaniu zrestartuj aplikację.')
-st.download_button("Pobierz wszystkie kupony (JSON)",data=json.dumps(all_picks,ensure_ascii=False,indent=2),file_name="nba-live-kupon.json",mime="application/json")
-restore=st.file_uploader("Wczytaj zapisany kupon JSON",type=["json"])
-if restore:
-    try:
-        loaded=json.load(restore)
-        if isinstance(loaded,list):
-            st.session_state.picks=loaded
-            coupon_names = list(dict.fromkeys(p.get("coupon", "Kupon 1") for p in loaded)) or ["Kupon 1"]
-            st.session_state.coupons = coupon_names
-            st.session_state.active_coupon = coupon_names[0]
-            st.session_state.coupon_selector = coupon_names[0]
-            persist_data()
-            st.success("Wszystkie kupony wczytane."); st.rerun()
-        else: st.error("Nieprawidłowy format pliku.")
-    except Exception: st.error("Nie udało się odczytać pliku JSON.")
+with st.expander("💾 Kopia zapasowa", expanded=false):
+    st.subheader("💾 Kopia zapasowa")
+    st.caption("Kupony są automatycznie zapisywane w GitHub. JSON pozostaje dodatkową kopią zapasową.")
+    if not github_headers():
+        st.info('W GitHub utwórz token z uprawnieniem Contents: Read and write dla repozytorium. W Streamlit Cloud → Settings → Secrets dodaj: GITHUB_TOKEN = "github_pat_TUTAJ". Nie wklejaj tokena do kodu ani na czacie. Po zapisaniu zrestartuj aplikację.')
+    st.download_button("Pobierz wszystkie kupony (JSON)",data=json.dumps(all_picks,ensure_ascii=False,indent=2),file_name="nba-live-kupon.json",mime="application/json")
+    restore=st.file_uploader("Wczytaj zapisany kupon JSON",type=["json"])
+    if restore:
+        try:
+            loaded=json.load(restore)
+            if isinstance(loaded,list):
+                st.session_state.picks=loaded
+                coupon_names = list(dict.fromkeys(p.get("coupon", "Kupon 1") for p in loaded)) or ["Kupon 1"]
+                st.session_state.coupons = coupon_names
+                st.session_state.active_coupon = coupon_names[0]
+                st.session_state.coupon_selector = coupon_names[0]
+                persist_data()
+                st.success("Wszystkie kupony wczytane."); st.rerun()
+            else: st.error("Nieprawidłowy format pliku.")
+        except Exception: st.error("Nie udało się odczytać pliku JSON.")
+
