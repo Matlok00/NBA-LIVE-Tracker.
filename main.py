@@ -23,18 +23,57 @@ st.markdown("""
 div[data-testid="stForm"] {background:#1b1028;border:1px solid #48265f;border-radius:16px;padding:16px}
 .stButton>button,.stDownloadButton>button {background:#a85be8;color:#100819;border:0;border-radius:10px;font-weight:700}
 .stButton>button:hover,.stDownloadButton>button:hover {background:#c58aff;color:#100819;border:0}
-/* The picks section has no outer frame; keep individual pick cards intact. */
+/* Keep the existing pick-card width; expand the enclosing frame to the full two-card row. */
 [class*="st-key-picks_section"] {
-  border:0!important;
-  outline:0!important;
-  box-shadow:none!important;
-  background:transparent!important;
+  display:block!important;
+  width:max-content!important;
+  min-width:max-content!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+  overflow:visible!important;
 }
-[class*="st-key-picks_section"] [data-testid="stExpander"] {
-  border:0!important;
-  outline:0!important;
-  box-shadow:none!important;
-  background:transparent!important;
+[class*="st-key-picks_section"] [data-testid="stExpander"],
+[class*="st-key-picks_section"] [data-testid="stExpander"] details,
+[class*="st-key-picks_section"] [data-testid="stExpander"] details > div {
+  width:max-content!important;
+  min-width:max-content!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+  overflow:visible!important;
+}
+[class*="st-key-pick_row_"] {
+  display:block!important;
+  width:max-content!important;
+  min-width:max-content!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+  overflow:visible!important;
+}
+[class*="st-key-pick_row_"] [data-testid="stHorizontalBlock"] {
+  display:flex!important;
+  flex-direction:row!important;
+  flex-wrap:nowrap!important;
+  align-items:stretch!important;
+  gap:8px!important;
+  width:max-content!important;
+  min-width:max-content!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+}
+[class*="st-key-pick_row_"] [data-testid="column"] {
+  display:block!important;
+  flex:0 0 auto!important;
+  width:max-content!important;
+  min-width:max-content!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+  overflow:visible!important;
+}
+[class*="st-key-pick_row_"] [data-testid="stVerticalBlock"] {
+  width:max-content!important;
+  min-width:max-content!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
 }
 div[data-baseweb="input"] input,div[data-baseweb="select"]>div,textarea {background:#100819!important;color:#f7f0ff!important}
 
