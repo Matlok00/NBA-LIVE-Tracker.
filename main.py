@@ -216,7 +216,7 @@ if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not 
 if not picks:
     st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
 else:
-    for i,p in enumerate(list(picks)):
+    for i,p in [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]:
         with st.container(border=True):
             detail=f"{p.get('team') or '—'} vs {p.get('opp') or '—'}"
             if p.get("odds"): detail += f" · kurs {p['odds']:.2f}"
