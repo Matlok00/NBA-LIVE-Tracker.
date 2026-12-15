@@ -47,35 +47,39 @@ def status_for(p):
 
 
 def parse_coupon_text(text):
-    lines = [re.sub(r"\\s+", " ", x).strip() for x in text.splitlines() if x.strip()]
+    lines = [re.sub(r"\s+", " ", x).strip() for x in text.splitlines() if x.strip()]
     found = []
     for i, line in enumerate(lines):
-        match = re.search(r"(.+?)\\s+Powy(?:z|ż)ej\\s+(\\d+(?:[,.]\\d+)?)\\s*(?:(\\d+[,.]\\d{2}))?", line, re.I)
+        match = re.search(r"(.+?)\s+Powy(?:z|ż)ej\s+(\d+(?:[,.]\d+)?)", line, re.I)
         if not match:
             continue
-        player = re.sub(r"^[+•*|]+\\s*", "", match.group(1)).strip()
+        player = re.sub(r"^[+•*|]+\s*", "", match.group(1)).strip()
+        player = re.sub(r"^[^A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+", "", player)
         if len(player) < 3 or player.lower() in ("mycombi", "ako"):
             continue
-        context = " ".join(lines[i+1:i+4]).lower()
-        if re.search(r"rzut.{0,30}za 3|celnych rzut.{0,20}3|trójk|trojk", context):
+        context = " ".join(lines[i+1:i+5]).lower()
+        if re.search(r"celnych rzut.{0,30}za 3|rzut.{0,20}za trzy|trójk|trojk|3 punkty", context):
             market = "3PM"
-        elif re.search(r"zbior|zbi[oó]r", context):
+        elif re.search(r"zbior|zbi[oó]r|rebound", context):
             market = "REB"
-        elif re.search(r"asyst", context):
+        elif re.search(r"asyst|assist", context):
             market = "AST"
-        elif re.search(r"punkt|points", context):
+        elif re.search(r"łączn.{0,15}punk|punkty zawodnika|points", context):
             market = "PTS"
-        elif re.search(r"fga|rzut.{0,20}z gry", context):
+        elif re.search(r"rzut.{0,20}z gry|field goals attempted", context):
             market = "FGA"
+        elif re.search(r"przechwyt", context):
+            market = "STL"
+        elif re.search(r"blok", context):
+            market = "BLK"
         else:
             market = None
         found.append({
             "player": player,
             "market": market,
             "line": float(match.group(2).replace(",", ".")),
-            "odds": float(match.group(3).replace(",", ".")) if match.group(3) else None,
+            "odds": None,
         })
-    # Remove accidental duplicate OCR matches while preserving order.
     unique = []
     seen = set()
     for item in found:
@@ -104,37 +108,53 @@ st.write("Dodaj screenshot z Betclic. OCR odczyta tekst, a Ty sprawdzisz i popra
 uploaded = st.file_uploader("Wybierz screenshot", type=["png","jpg","jpeg","webp"], key="ocr_upload")
 if uploaded:
     st.image(uploaded, caption="Screenshot kuponu", use_container_width=True)
-    if st.button("🔎 Odczytaj tekst ze screena", use_container_width=True):
+    if st.button("🔎 Odczytaj i automatycznie dodaj typy", use_container_width=True):
         try:
-            with st.spinner("Odczytuję screenshot..."):
+            with st.spinner("Odczytuję screenshot i dodaję rozpoznane selekcje..."):
                 st.session_state.ocr_text = run_ocr(uploaded)
-            if not st.session_state.ocr_text.strip():
-                st.warning("OCR nie rozpoznał tekstu. Spróbuj wyraźniejszego screenshotu.")
-            else:
-                st.success("Odczyt zakończony. Sprawdź tekst poniżej — OCR może pomylić znaki.")
-        except Exception as e:
-            st.error(f"Nie udało się odczytać obrazu: {e}")
-
-if st.session_state.ocr_text:
-    st.text_area("Tekst odczytany przez OCR — możesz go poprawić", key="ocr_text", height=220)
-    parsed = parse_coupon_text(st.session_state.ocr_text)
-    st.markdown("**Rozpoznane selekcje — sprawdź przed dodaniem:**")
-    if not parsed:
-        st.warning("Nie udało się automatycznie rozpoznać selekcji. Możesz poprawić tekst lub dodać typ ręcznie.")
-    else:
-        for idx, item in enumerate(parsed):
-            market_label = item["market"] or "NIE ROZPOZNANO RYNKU"
-            odds_label = f" · kurs {item['odds']:.2f}" if item["odds"] else ""
-            st.write(f"{idx+1}. **{item['player']}** — {market_label} {item['line']:g}{odds_label}")
-            if st.button(f"Dodaj: {item['player']}", key=f"ocr_add_{idx}", use_container_width=True, disabled=item["market"] is None):
+            parsed_now = parse_coupon_text(st.session_state.ocr_text)
+            added = 0
+            skipped = 0
+            for item in parsed_now:
+                if item["market"] is None:
+                    skipped += 1
+                    continue
+                duplicate = any(
+                    p["player"].casefold() == item["player"].casefold()
+                    and p["market"] == item["market"]
+                    and float(p["line"]) == float(item["line"])
+                    for p in st.session_state.picks
+                )
+                if duplicate:
+                    skipped += 1
+                    continue
                 st.session_state.picks.append({
                     "player": item["player"], "team": "", "opp": "",
                     "market": item["market"], "line": item["line"],
                     "odds": item["odds"], "current": None,
                     "state": "pending", "updated": None
                 })
-                st.success(f"Dodano {item['player']}.")
+                added += 1
+            st.session_state.ocr_added = added
+            st.session_state.ocr_skipped = skipped
+            if not st.session_state.ocr_text.strip():
+                st.warning("OCR nie rozpoznał tekstu. Spróbuj wyraźniejszego screenshotu.")
+            else:
+                st.success(f"Dodano automatycznie: {added} selekcji. Pominięto: {skipped} (niepewny rynek lub duplikat).")
                 st.rerun()
+        except Exception as e:
+            st.error(f"Nie udało się odczytać obrazu: {e}")
+
+if st.session_state.ocr_text:
+    st.text_area("Tekst odczytany przez OCR — możesz go poprawić", key="ocr_text", height=220)
+    parsed = parse_coupon_text(st.session_state.ocr_text)
+    st.markdown("**Odczytane selekcje:**")
+    if not parsed:
+        st.warning("Nie udało się rozpoznać selekcji. Sprawdź jakość screenshotu lub dodaj typ ręcznie.")
+    else:
+        for idx, item in enumerate(parsed):
+            market_label = item["market"] or "RYNEK DO SPRAWDZENIA"
+            st.write(f"{idx+1}. **{item['player']}** — {market_label} {item['line']:g}")
     st.caption("OCR może pomylić znaki. Zweryfikuj nazwisko, rynek, linię i kurs. W MyCombi kurs całego zestawu nie jest przypisywany do pojedynczych selekcji.")
     st.download_button("Pobierz odczytany tekst", data=st.session_state.ocr_text, file_name="odczyt-kuponu.txt", mime="text/plain")
 
