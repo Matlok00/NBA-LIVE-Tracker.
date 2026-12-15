@@ -298,8 +298,13 @@ if right.button("🗑️ Wyczyść kupon",use_container_width=True,disabled=not 
 if not picks:
     st.info("Nie masz jeszcze selekcji. Dodaj pierwszy typ powyżej.")
 else:
-    for i,p in [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]:
-        render_pick_card(p, i)
+    visible_picks = [(idx, item) for idx,item in enumerate(all_picks) if item.get("coupon", "Kupon 1") == st.session_state.active_coupon]
+    # Dwie karty w rzędzie na telefonie i większych ekranach.
+    for row_start in range(0, len(visible_picks), 2):
+        card_cols = st.columns(2, gap="small")
+        for col_idx, (global_idx, pick_item) in enumerate(visible_picks[row_start:row_start + 2]):
+            with card_cols[col_idx]:
+                render_pick_card(pick_item, global_idx)
 
 st.divider()
 st.subheader("💾 Kopia zapasowa")
