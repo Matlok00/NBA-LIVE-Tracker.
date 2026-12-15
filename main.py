@@ -145,8 +145,8 @@ def parse_coupon_text(text):
         next_i = markers[pos + 1][0] if pos + 1 < len(markers) else len(lines)
         # Opis rynku przypisany jest tylko do bieżącej selekcji.
         segment = " ".join(lines[i:next_i]).lower()
-        segment = re.sub(r"łącz\\s+ne", "łączne", segment)
-        segment = re.sub(r"rzut\\s+ów", "rzutów", segment)
+        segment = re.sub(r"łącz\s+ne", "łączne", segment)
+        segment = re.sub(r"rzut\s+ów", "rzutów", segment)
 
         market_patterns = [
             ("3PM", r"celnych rzut.{0,35}za 3|rzut.{0,25}za trzy|trójk|trojk|3 punkty"),
