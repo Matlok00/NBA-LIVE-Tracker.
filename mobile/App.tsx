@@ -80,18 +80,18 @@ export default function App(){
    const result=await recognizeText(picked.assets[0].uri);
    const raw=(result.text||"").trim();
    setOcrText(raw);
-   const lines=raw.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
-   const marketWords:[RegExp,Market][]=[[/\\b(pts|points|punkt(y|ów)?)\\b/i,"PTS"],[/\\b(reb|rebounds|zbiórk(i|a))\\b/i,"REB"],[/\\b(ast|assists|asyst(y|a))\\b/i,"AST"],[/\\b(3pm|3pt|trójk(i|a))\\b/i,"3PM"],[/\\b(stl|steals|przechwyt(y|ów))\\b/i,"STL"],[/\\b(blk|blocks|blok(i|ów))\\b/i,"BLK"],[/\\b(pra|pts\\s*\\+\\s*reb\\s*\\+\\s*ast)\\b/i,"PRA"]];
+   const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   const marketWords:[RegExp,Market][]=[[/\b(pts|points|punkt(y|ów)?)\b/i,"PTS"],[/\b(reb|rebounds|zbiórk(i|a))\b/i,"REB"],[/\b(ast|assists|asyst(y|a))\b/i,"AST"],[/\b(3pm|3pt|trójk(i|a))\b/i,"3PM"],[/\b(stl|steals|przechwyt(y|ów))\b/i,"STL"],[/\b(blk|blocks|blok(i|ów))\b/i,"BLK"],[/\b(pra|pts\s*\+\s*reb\s*\+\s*ast)\b/i,"PRA"]];
    let found=false;
    for(let i=0;i<lines.length;i++){
     const lineText=lines[i];
     const marketEntry=marketWords.find(([re])=>re.test(lineText));
-    const directionMatch=lineText.match(/\\b(over|under|więcej|mniej|powyżej|poniżej)\\b/i);
-    const numbers=[...lineText.matchAll(/\\b\\d{1,3}(?:[.,]\\d{1,2})?\\b/g)].map(m=>m[0].replace(",","."));
+    const directionMatch=lineText.match(/\b(over|under|więcej|mniej|powyżej|poniżej)\b/i);
+    const numbers=[...lineText.matchAll(/\b\d{1,3}(?:[.,]\d{1,2})?\b/g)].map(m=>m[0].replace(",","."));
     const lineValue=numbers.map(Number).find(n=>n>0&&n<=100);
     if(!marketEntry||!lineValue)continue;
-    const playerLine=lines.slice(Math.max(0,i-2),i+1).find(x=>/[A-Za-zÀ-ž]{3,}\\s+[A-Za-zÀ-ž]{3,}/.test(x)&&!/(over|under|points|rebounds|assists|kurs|łącznie)/i.test(x));
-    if(playerLine)setPlayer(playerLine.replace(/\\s+(over|under|więcej|mniej).*$/i,"").trim());
+    const playerLine=lines.slice(Math.max(0,i-2),i+1).find(x=>/[A-Za-zÀ-ž]{3,}\s+[A-Za-zÀ-ž]{3,}/.test(x)&&!/(over|under|points|rebounds|assists|kurs|łącznie)/i.test(x));
+    if(playerLine)setPlayer(playerLine.replace(/\s+(over|under|więcej|mniej).*$/i,"").trim());
     setMarket(marketEntry[1]);
     if(directionMatch)setDirection(/under|mniej|poniżej/i.test(directionMatch[0])?"UNDER":"OVER");
     setLine(String(lineValue));
