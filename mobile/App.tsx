@@ -159,8 +159,10 @@ export default function App(){
    for(const entry of valid){
     const teams=[entry.game.awayAbbr,entry.game.homeAbbr,entry.game.away,entry.game.home].map(norm);
     if([p.team,p.opponent].filter(Boolean).some(v=>!teams.some(t=>t===norm(v)||t.includes(norm(v))||norm(v).includes(t))))continue;
-    const player=entry.players.find((x:Player)=>norm(x.name)===norm(p.player)||norm(x.name).includes(norm(p.player)));
+    const player=entry.players.find((x:Player)=>norm(x.name)===norm(p.player));
     if(!player)continue;
+    if(entry.game.state==="FINAL"&&!player.played)return {...p,status:"void"};
+    if(!player.played)continue;
     const value=marketValue(player,p.market);
     if(entry.game.state==="FINAL"){
      const won=p.direction==="OVER"?value>p.line:value<p.line;
