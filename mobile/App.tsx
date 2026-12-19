@@ -142,7 +142,7 @@ export default function App(){
   const relevant=games.filter(g=>(g.state==="LIVE"||g.state==="FINAL")&&(()=>{
    const teams=[g.awayAbbr,g.homeAbbr,g.away,g.home].map(norm);
    return tracked.some(p=>[p.team,p.opponent].filter(Boolean).every(v=>teams.some(t=>t===norm(v)||t.includes(norm(v))||norm(v).includes(t))));
-  });
+  })());
   if(!relevant.length)return;
   const summaries=await Promise.all(relevant.map(async g=>{
    try{
