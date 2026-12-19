@@ -338,7 +338,7 @@ export default function App(){
  }
  function addPick(){
   const n=Number(line.replace(",","."));const o=odds.trim()?Number(odds.replace(",",".")):undefined;
-  if(!player.trim()||!line.trim()||!Number.isFinite(n)||n<=0||(odds.trim()&&(!Number.isFinite(o)||!o||o<=1))){Alert.alert("Nieprawidłowe dane","Wpisz zawodnika, linię i poprawny kurs.");return;}
+  if(!player.trim()||!team.trim()||!opponent.trim()||team.trim().toLowerCase()===opponent.trim().toLowerCase()||!line.trim()||!Number.isFinite(n)||n<=0||(odds.trim()&&(!Number.isFinite(o)||!o||o<=1))){Alert.alert("Nieprawidłowe dane","Wpisz zawodnika, drużynę, rywala oraz poprawną linię i kurs. Drużyna i rywal muszą być różni.");return;}
   setPicks(old=>[{id:String(Date.now()),player:player.trim(),team:team.trim(),opponent:opponent.trim(),market,direction,line:n,odds:o,status:"pending",createdAt:Date.now()},...old]);
   setPlayer("");setTeam("");setOpponent("");setLine("");setOdds("");setTab("bets");
  }
