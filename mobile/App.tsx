@@ -9,7 +9,7 @@ type Tab = "games" | "builder" | "bets";
 type Direction = "OVER" | "UNDER";
 type Market = "PTS"|"REB"|"AST"|"PRA"|"3PM"|"STL"|"BLK";
 type Pick = {id:string;player:string;team:string;opponent:string;market:Market;direction:Direction;line:number;odds?:number;current?:number;projection?:number;playerMinutes?:string;status:"pending"|"hit"|"miss"|"void";createdAt:number};
-type Player = {id:string;name:string;team:string;min:string;pts:number;reb:number;ast:number;stl:number;blk:number;turnovers:number;fouls:number;fg:string;threePt:string;ft:string};
+type Player = {id:string;name:string;team:string;min:string;pts:number;reb:number;ast:number;stl:number;blk:number;turnovers:number;fouls:number;played:boolean;fg:string;threePt:string;ft:string};
 type Game = {id:string;away:string;home:string;awayAbbr:string;homeAbbr:string;awayScore:string;homeScore:string;state:string;clock:string;period:string;players:Player[]};
 const KEY="nba-live-tracker-picks-v1";
 const PURPLE="#B56CFF";
@@ -33,7 +33,7 @@ function parseBoxscore(payload:any):Player[]{
     const three=get("threepointfieldgoalsmade-threepointfieldgoalsattempted","3pt","3p");
     const ft=get("freethrowsmade-freethrowsattempted","ft");
     const existing=result.find(p=>p.id===String(athlete.id||name));
-    const player:Player={id:String(athlete.id||name),name,team,min,pts:statNumber(get("points","pts")),reb:statNumber(get("rebounds","reb")),ast:statNumber(get("assists","ast")),stl:statNumber(get("steals","stl")),blk:statNumber(get("blocks","blk")),turnovers:statNumber(get("turnovers","to")),fouls:statNumber(get("fouls","pf")),fg,threePt:three,ft};
+    const player:Player={id:String(athlete.id||name),name,team,min,pts:statNumber(get("points","pts")),reb:statNumber(get("rebounds","reb")),ast:statNumber(get("assists","ast")),stl:statNumber(get("steals","stl")),blk:statNumber(get("blocks","blk")),turnovers:statNumber(get("turnovers","to")),fouls:statNumber(get("fouls","pf")),played:minutesValue(min)>0,fg,threePt:three,ft};
     if(existing)Object.assign(existing,player);else result.push(player);
    }
   }
@@ -126,11 +126,11 @@ export default function App(){
    setGames(old=>old.map(g=>g.id===game.id?updated:g));
    setPicks(old=>old.map(p=>{
     if(p.status!=="pending")return p;
-    const found=players.find(x=>x.name.toLowerCase()===p.player.trim().toLowerCase()||x.name.toLowerCase().includes(p.player.trim().toLowerCase()));
+    const found=players.find(x=>x.name.toLowerCase()===p.player.trim().toLowerCase());
     if(!found)return p;
     const teamMatch=!p.team||[game.awayAbbr,game.homeAbbr,game.away,game.home].some(v=>v.toLowerCase()===p.team.toLowerCase());
     const opponentMatch=!p.opponent||[game.awayAbbr,game.homeAbbr,game.away,game.home].some(v=>v.toLowerCase()===p.opponent.toLowerCase());
-    if(!teamMatch||!opponentMatch)return p;const value=marketValue(found,p.market);return {...p,current:value,projection:paceProjection(value,found.min),playerMinutes:found.min};
+    if(!teamMatch||!opponentMatch||!found.played)return p;const value=marketValue(found,p.market);return {...p,current:value,projection:paceProjection(value,found.min),playerMinutes:found.min};
    }));
   }catch(error:any){setBoxError(error?.message||"Nie udało się pobrać box score.");}
   finally{setBoxLoading(false);}
