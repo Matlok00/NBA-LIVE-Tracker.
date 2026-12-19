@@ -52,8 +52,7 @@ export default function App(){
  function updateCurrent(p:Pick){
   const n=Number(currentValue.replace(",","."));
   if(!currentValue.trim()||!Number.isFinite(n)||n<0){Alert.alert("Błędna wartość","Wpisz aktualną statystykę.");return;}
-  const hit=p.direction==="OVER"?n>p.line:n<p.line;
-  setPicks(old=>old.map(x=>x.id===p.id?{...x,current:n,status:hit?"hit":"pending"}:x));setCurrentId(null);setCurrentValue("");
+  setPicks(old=>old.map(x=>x.id===p.id?{...x,current:n,status:"pending"}:x));setCurrentId(null);setCurrentValue("");
  }
  function settle(p:Pick,status:Pick["status"]){setPicks(old=>old.map(x=>x.id===p.id?{...x,status}:x));}
  const title=selected?selected.away+" vs "+selected.home:"NBA LIVE TRACKER";
