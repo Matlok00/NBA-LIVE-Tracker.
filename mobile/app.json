@@ -2,7 +2,7 @@
   "expo": {
     "name": "NBA LIVE Tracker",
     "slug": "nba-live-tracker",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.matlok.nbalivetracker",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#100819"
       }
