@@ -211,7 +211,7 @@ export default function App(){
     if(entry.game.state==="FINAL"&&!player.played){
      changed=true;
      if(!p.notifiedResult&&notificationSettingsRef.current.settled)alerts.push({title:"Zakład rozliczony · zwrot",body:p.player+" nie wystąpił w meczu."});
-     return {...p,status:"void",notifiedResult:true};
+     return {...p,status:"void" as const,notifiedResult:true};
     }
     if(!player.played)continue;
     const value=marketValue(player,p.market);
