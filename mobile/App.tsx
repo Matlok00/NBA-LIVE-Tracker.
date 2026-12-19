@@ -133,13 +133,15 @@ export default function App(){
    ];
    const parsed:OCRCandidate[]=[];
    for(let i=0;i<lines.length;i++){
-    const row=lines[i];const marketEntry=marketWords.find(([re])=>re.test(row));
-    const directionMatch=row.match(/\b(over|under|więcej|mniej|powyżej|poniżej)\b/i);
+    const row=lines[i];
+    const context=lines.slice(Math.max(0,i-1),Math.min(lines.length,i+2)).join(" ");
+    const marketEntry=marketWords.find(([re])=>re.test(context));
+    const directionMatch=context.match(/\b(over|under|więcej|mniej|powyżej|poniżej)\b/i);
     if(!marketEntry||!directionMatch)continue;
-    const numberMatches=[...row.matchAll(/\b\d{1,3}(?:[.,]\d{1,2})?\b/g)].map(m=>Number(m[0].replace(",",".")));
+    const numberMatches=[...context.matchAll(/\b\d{1,3}(?:[.,]\d{1,2})?\b/g)].map(m=>Number(m[0].replace(",",".")));
     const lineValue=numberMatches.find(n=>n>0&&n<=100);
     if(lineValue===undefined)continue;
-    const playerLine=[row,...lines.slice(Math.max(0,i-2),i).reverse()].find(x=>
+    const playerLine=lines.slice(Math.max(0,i-3),i).reverse().find(x=>
      /[A-Za-zÀ-ž]{2,}\s+[A-Za-zÀ-ž]{2,}/.test(x)&&
      !/(over|under|points|rebounds|assists|steals|blocks|three.?point|punkty|zbiórki|asysty|przechwyty|bloki|kurs|łącznie|stawka|wygrana)/i.test(x)
     );
@@ -148,7 +150,7 @@ export default function App(){
     if(cleanPlayer.length<5)continue;
     const direction:Direction=/under|mniej|poniżej/i.test(directionMatch[0])?"UNDER":"OVER";
     const oddsValue=numberMatches.find(n=>n>1&&n<=30&&n!==lineValue);
-    const candidate:OCRCandidate={id:[i,cleanPlayer,marketEntry[1],lineValue].join("-"),player:cleanPlayer,market:marketEntry[1],direction,line:lineValue,odds:oddsValue,raw:row};
+    const candidate:OCRCandidate={id:[i,cleanPlayer,marketEntry[1],lineValue].join("-"),player:cleanPlayer,market:marketEntry[1],direction,line:lineValue,odds:oddsValue,raw:context};
     if(!parsed.some(x=>x.player.toLowerCase()===candidate.player.toLowerCase()&&x.market===candidate.market&&x.direction===candidate.direction&&x.line===candidate.line))parsed.push(candidate);
    }
    setOcrCandidates(parsed);
