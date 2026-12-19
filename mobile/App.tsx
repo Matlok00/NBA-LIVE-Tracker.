@@ -107,7 +107,7 @@ export default function App(){
   finally{setOcrLoading(false);}
  }
  async function loadGames(){
-  try{const response=await fetch(SCOREBOARD_URL);if(!response.ok)throw new Error("Serwer wyników zwrócił błąd "+response.status);const payload=await response.json();setGames(mapScoreboard(payload));setGamesError("");setLastUpdated(new Date().toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));}
+  try{const response=await fetch(SCOREBOARD_URL);if(!response.ok)throw new Error("Serwer wyników zwrócił błąd "+response.status);const payload=await response.json();const nextGames=mapScoreboard(payload);setGames(nextGames);setSelected(current=>current?{...(nextGames.find(g=>g.id===current.id)||current),players:current.players}:null);setGamesError("");setLastUpdated(new Date().toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));}
   catch(error:any){setGamesError(error?.message||"Nie udało się pobrać wyników.");}
   finally{setLoadingGames(false);}
  }
