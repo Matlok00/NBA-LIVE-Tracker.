@@ -139,7 +139,7 @@ export default function App(){
  async function refreshTrackedPicks(){
   const tracked=picksRef.current.filter(p=>p.status==="pending"&&(p.team.trim()||p.opponent.trim()));
   const norm=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]/g,"");
-  const relevant=games.filter(g=>{
+  const relevant=games.filter(g=>(g.state==="LIVE"||g.state==="FINAL")&&(()=>{
    const teams=[g.awayAbbr,g.homeAbbr,g.away,g.home].map(norm);
    return tracked.some(p=>[p.team,p.opponent].filter(Boolean).every(v=>teams.some(t=>t===norm(v)||t.includes(norm(v))||norm(v).includes(t))));
   });
