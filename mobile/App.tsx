@@ -140,8 +140,10 @@ export default function App(){
     const directionMatch=context.match(/\b(over|under|więcej|mniej|powyżej|poniżej)\b/i);
     if(!marketEntry||!directionMatch)continue;
     const numberMatches=[...context.matchAll(/\b\d{1,3}(?:[.,]\d{1,2})?\b/g)].map(m=>Number(m[0].replace(",",".")));
-    const lineValue=numberMatches.find(n=>n>0&&n<=100);
-    if(lineValue===undefined)continue;
+    const afterDirection=context.slice((directionMatch.index||0)+directionMatch[0].length);
+    const lineMatch=afterDirection.match(/\b(\d{1,3}(?:[.,]\d{1,2})?)\b/);
+    const lineValue=lineMatch?Number(lineMatch[1].replace(",",".")):undefined;
+    if(lineValue===undefined||lineValue<=0||lineValue>100)continue;
     const playerLine=lines.slice(Math.max(0,i-3),i).reverse().find(x=>
      /[A-Za-zÀ-ž]{2,}\s+[A-Za-zÀ-ž]{2,}/.test(x)&&
      !/(over|under|points|rebounds|assists|steals|blocks|three.?point|punkty|zbiórki|asysty|przechwyty|bloki|kurs|łącznie|stawka|wygrana)/i.test(x)
