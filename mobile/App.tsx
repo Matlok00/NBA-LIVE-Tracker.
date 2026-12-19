@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
@@ -67,6 +67,8 @@ export default function App(){
  const [boxError,setBoxError]=useState("");
  const [lastUpdated,setLastUpdated]=useState("");
  const [picks,setPicks]=useState<Pick[]>([]);
+ const picksRef=useRef<Pick[]>([]);
+ useEffect(()=>{picksRef.current=picks;},[picks]);
  const [loaded,setLoaded]=useState(false);
  const [player,setPlayer]=useState("");const [team,setTeam]=useState("");const [opponent,setOpponent]=useState("");
  const [market,setMarket]=useState<Market>("PTS");const [direction,setDirection]=useState<Direction>("OVER");
@@ -131,6 +133,49 @@ export default function App(){
   finally{setBoxLoading(false);}
  }
  useEffect(()=>{loadGames();const timer=setInterval(loadGames,30000);return ()=>clearInterval(timer);},[]);
+ async function refreshTrackedPicks(){
+  const tracked=picksRef.current.filter(p=>p.status==="pending"&&(p.team.trim()||p.opponent.trim()));
+  const norm=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const relevant=games.filter(g=>{
+   const teams=[g.awayAbbr,g.homeAbbr,g.away,g.home].map(norm);
+   return tracked.some(p=>[p.team,p.opponent].filter(Boolean).every(v=>teams.some(t=>t===norm(v)||t.includes(norm(v))||norm(v).includes(t))));
+  });
+  if(!relevant.length)return;
+  const summaries=await Promise.all(relevant.map(async g=>{
+   try{
+    const response=await fetch("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event="+encodeURIComponent(g.id));
+    if(!response.ok)return null;
+    const payload=await response.json();
+    return {game:g,players:parseBoxscore(payload)};
+   }catch{return null;}
+  }));
+  const valid=summaries.filter((x:any)=>x&&x.players.length);
+  if(!valid.length)return;
+  setPicks(old=>old.map(p=>{
+   if(p.status!=="pending")return p;
+   for(const entry of valid){
+    const teams=[entry.game.awayAbbr,entry.game.homeAbbr,entry.game.away,entry.game.home].map(norm);
+    if([p.team,p.opponent].filter(Boolean).some(v=>!teams.some(t=>t===norm(v)||t.includes(norm(v))||norm(v).includes(t))))continue;
+    const player=entry.players.find((x:Player)=>norm(x.name)===norm(p.player)||norm(x.name).includes(norm(p.player)));
+    if(!player)continue;
+    const value=marketValue(player,p.market);
+    if(entry.game.state==="FINAL"){
+     const won=p.direction==="OVER"?value>p.line:value<p.line;
+     const push=value===p.line;
+     return {...p,current:value,status:push?"void":won?"hit":"miss"};
+    }
+    return {...p,current:value};
+   }
+   return p;
+  }));
+ }
+ useEffect(()=>{
+  if(tab!=="bets"||!picks.some(p=>p.status==="pending"))return;
+  refreshTrackedPicks();
+  const timer=setInterval(refreshTrackedPicks,45000);
+  return ()=>clearInterval(timer);
+ },[tab,games]);
+
  useEffect(()=>{if(selected&&selected.state==="LIVE"){const timer=setInterval(()=>loadBoxscore(selected),30000);return ()=>clearInterval(timer);}},[selected?.id,selected?.state]);
  useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);setPicks(parsed.map((p:any)=>({...p,direction:p.direction||"OVER"})));}}catch{Alert.alert("Błąd","Nie udało się odczytać zapisanych kuponów.");}finally{setLoaded(true);}})();},[]);
  useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify(picks)).catch(()=>Alert.alert("Błąd","Nie udało się zapisać danych."));},[picks,loaded]);
