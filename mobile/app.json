@@ -6,6 +6,12 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/ffe64689-f86d-4e11-a69f-6531fbe0fabe"
+    },
     "android": {
       "package": "com.matlok.nbalivetracker",
       "versionCode": 1,
@@ -13,10 +19,12 @@
         "backgroundColor": "#100819"
       }
     },
-    "plugins": [],
+    "plugins": [
+      "expo-updates"
+    ],
     "extra": {
       "eas": {
-        "projectId": ""
+        "projectId": "ffe64689-f86d-4e11-a69f-6531fbe0fabe"
       }
     }
   }
