@@ -165,9 +165,14 @@ export default function App(){
     if(p.status!=="pending")return p;
     const found=players.find(x=>x.name.toLowerCase()===p.player.trim().toLowerCase());
     if(!found)return p;
-    const teamMatch=!p.team||[game.awayAbbr,game.homeAbbr,game.away,game.home].some(v=>v.toLowerCase()===p.team.toLowerCase());
-    const opponentMatch=!p.opponent||[game.awayAbbr,game.homeAbbr,game.away,game.home].some(v=>v.toLowerCase()===p.opponent.toLowerCase());
-    if(!teamMatch||!opponentMatch||!found.played)return p;const value=marketValue(found,p.market);return {...p,current:value,projection:paceProjection(value,found.min),playerMinutes:found.min,lastTrackedAt:Date.now()};
+    const normalize=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]/g,"");
+    const awayAliases=[game.awayAbbr,game.away].map(normalize);
+    const homeAliases=[game.homeAbbr,game.home].map(normalize);
+    const matchesAlias=(candidate:string,aliases:string[])=>!candidate||aliases.some(alias=>alias&&(alias===normalize(candidate)||alias.includes(normalize(candidate))||normalize(candidate).includes(alias)));
+    const teamAway=matchesAlias(p.team,awayAliases),teamHome=matchesAlias(p.team,homeAliases);
+    const opponentAway=matchesAlias(p.opponent,awayAliases),opponentHome=matchesAlias(p.opponent,homeAliases);
+    const matchupValid=p.team&&p.opponent?(teamAway&&opponentHome)||(teamHome&&opponentAway):p.team?teamAway||teamHome:p.opponent?opponentAway||opponentHome:false;
+    if(!matchupValid||!found.played)return p;const value=marketValue(found,p.market);return {...p,current:value,projection:paceProjection(value,found.min),playerMinutes:found.min,lastTrackedAt:Date.now()};
    }));
   }catch(error:any){setBoxError(error?.message||"Nie udało się pobrać box score.");}
   finally{setBoxLoading(false);}
