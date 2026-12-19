@@ -11,34 +11,42 @@ type Player = {name:string;min:string;pts:number;reb:number;ast:number;stl:numbe
 type Game = {id:string;away:string;home:string;awayScore:string;homeScore:string;state:string;clock:string;period:string;players:Player[]};
 const KEY="nba-live-tracker-picks-v1";
 const PURPLE="#B56CFF";
-const GAMES:Game[]=[
- {id:"okc-cha",away:"Charlotte Hornets",home:"Oklahoma City Thunder",awayScore:"76",homeScore:"82",state:"LIVE",clock:"06:42",period:"3. KWARTA",players:[
-  {name:"Shai Gilgeous-Alexander",min:"28:14",pts:24,reb:4,ast:6,stl:2,blk:0,fg:"9/17"},
-  {name:"Jalen Williams",min:"26:08",pts:18,reb:5,ast:3,stl:1,blk:1,fg:"7/13"},
-  {name:"Chet Holmgren",min:"24:32",pts:12,reb:8,ast:2,stl:0,blk:3,fg:"5/9"},
-  {name:"LaMelo Ball",min:"27:41",pts:21,reb:3,ast:8,stl:1,blk:0,fg:"8/16"},
-  {name:"Brandon Miller",min:"25:10",pts:16,reb:4,ast:2,stl:0,blk:0,fg:"6/14"}
- ]},
- {id:"bos-mia",away:"Miami Heat",home:"Boston Celtics",awayScore:"—",homeScore:"—",state:"UPCOMING",clock:"01:30",period:"START MECZU",players:[
-  {name:"Jayson Tatum",min:"—",pts:0,reb:0,ast:0,stl:0,blk:0,fg:"—"},
-  {name:"Jaylen Brown",min:"—",pts:0,reb:0,ast:0,stl:0,blk:0,fg:"—"},
-  {name:"Bam Adebayo",min:"—",pts:0,reb:0,ast:0,stl:0,blk:0,fg:"—"}
- ]},
- {id:"den-lal",away:"Los Angeles Lakers",home:"Denver Nuggets",awayScore:"—",homeScore:"—",state:"UPCOMING",clock:"03:00",period:"START MECZU",players:[
-  {name:"Nikola Jokic",min:"—",pts:0,reb:0,ast:0,stl:0,blk:0,fg:"—"},
-  {name:"Luka Doncic",min:"—",pts:0,reb:0,ast:0,stl:0,blk:0,fg:"—"}
- ]}
-];
+const SCOREBOARD_URL="https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard";
+function mapScoreboard(payload:any):Game[]{
+ return (payload?.events||[]).map((event:any)=>{
+  const competition=event.competitions?.[0];
+  const competitors=competition?.competitors||[];
+  const away=competitors.find((x:any)=>x.homeAway==="away");
+  const home=competitors.find((x:any)=>x.homeAway==="home");
+  const status=competition?.status||event.status||{};
+  const state=status.type?.state==="in"?"LIVE":status.type?.state==="post"?"FINAL":"UPCOMING";
+  const start=event.date||competition?.date;
+  const startLabel=start?new Date(start).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"}):"—";
+  const periodNumber=status.period||0;
+  const periodLabel=state==="LIVE"?(periodNumber+" . KWARTA") :state==="FINAL"?"KONIEC":"START MECZU";
+  return {id:String(event.id),away:away?.team?.displayName||away?.team?.name||"Nieznana drużyna",home:home?.team?.displayName||home?.team?.name||"Nieznana drużyna",awayScore:away?.score??"—",homeScore:home?.score??"—",state,clock:state==="LIVE"?(status.displayClock||"—"):state==="FINAL"?"":startLabel,period:state==="LIVE"?(status.type?.shortDetail||periodLabel):periodLabel,players:[]} as Game;
+ });
+}
 const MARKETS:Market[]=["PTS","REB","AST","PRA","3PM","STL","BLK"];
 export default function App(){
  const [tab,setTab]=useState<Tab>("games");
  const [selected,setSelected]=useState<Game|null>(null);
+ const [games,setGames]=useState<Game[]>([]);
+ const [loadingGames,setLoadingGames]=useState(true);
+ const [gamesError,setGamesError]=useState("");
+ const [lastUpdated,setLastUpdated]=useState("");
  const [picks,setPicks]=useState<Pick[]>([]);
  const [loaded,setLoaded]=useState(false);
  const [player,setPlayer]=useState("");const [team,setTeam]=useState("");const [opponent,setOpponent]=useState("");
  const [market,setMarket]=useState<Market>("PTS");const [direction,setDirection]=useState<Direction>("OVER");
  const [line,setLine]=useState("");const [odds,setOdds]=useState("");
  const [currentId,setCurrentId]=useState<string|null>(null);const [currentValue,setCurrentValue]=useState("");
+ async function loadGames(){
+  try{const response=await fetch(SCOREBOARD_URL);if(!response.ok)throw new Error("Serwer wyników zwrócił błąd "+response.status);const payload=await response.json();setGames(mapScoreboard(payload));setGamesError("");setLastUpdated(new Date().toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));}
+  catch(error:any){setGamesError(error?.message||"Nie udało się pobrać wyników.");}
+  finally{setLoadingGames(false);}
+ }
+ useEffect(()=>{loadGames();const timer=setInterval(loadGames,30000);return ()=>clearInterval(timer);},[]);
  useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);setPicks(parsed.map((p:any)=>({...p,direction:p.direction||"OVER"})));}}catch{Alert.alert("Błąd","Nie udało się odczytać zapisanych kuponów.");}finally{setLoaded(true);}})();},[]);
  useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify(picks)).catch(()=>Alert.alert("Błąd","Nie udało się zapisać danych."));},[picks,loaded]);
  const active=picks.filter(p=>p.status==="pending");
@@ -61,11 +69,9 @@ export default function App(){
  {selected?<ScrollView contentContainerStyle={s.content}>
   <Pressable onPress={()=>setSelected(null)}><Text style={s.back}>‹  WSZYSTKIE MECZE</Text></Pressable>
   <View style={s.scoreCard}><Text style={s.teamName}>{selected.away}</Text><View style={s.scoreLine}><Text style={s.score}>{selected.awayScore}</Text><View style={{alignItems:"center"}}><Text style={s.live}>{selected.state==="LIVE"?"● LIVE":"NADCHODZĄCY"}</Text><Text style={s.clock}>{selected.period}</Text><Text style={s.clock}>{selected.clock}</Text></View><Text style={s.score}>{selected.homeScore}</Text></View><Text style={[s.teamName,{textAlign:"right"}]}>{selected.home}</Text></View>
-  <Text style={s.sectionTitle}>STATYSTYKI ZAWODNIKÓW</Text><Text style={s.note}>DANE DEMONSTRACYJNE – nie są pobierane na żywo.</Text>
-  <ScrollView horizontal showsHorizontalScrollIndicator={false}><View><View style={s.tableHead}><Text style={[s.cell,s.nameCell]}>ZAWODNIK</Text>{["MIN","PTS","REB","AST","STL","BLK","FG"].map(x=><Text key={x} style={s.cell}>{x}</Text>)}</View>{selected.players.map(p=><View key={p.name} style={s.tableRow}><Text style={[s.cell,s.nameCell,s.playerName]}>{p.name}</Text>{[p.min,String(p.pts),String(p.reb),String(p.ast),String(p.stl),String(p.blk),p.fg].map((v,i)=><Text key={i} style={s.cell}>{v}</Text>)}</View>)}</View></ScrollView>
-  <Text style={s.note}>Docelowo dodamy profile zawodników, rzuty, skuteczność, historię oraz aktualizacje LIVE.</Text>
+  <Text style={s.sectionTitle}>BOX SCORE</Text><View style={s.panel}><Text style={s.note}>Statystyki zawodników nie są jeszcze podłączone. W kolejnym etapie dodamy prawdziwy box score z minutami, punktami, zbiórkami i asystami.</Text></View>
  </ScrollView>:<ScrollView contentContainerStyle={s.content}>
- {tab==="games"&&<><View style={s.sectionRow}><Text style={s.sectionTitle}>DZISIEJSZE MECZE</Text><Text style={s.muted}>WSZYSTKIE SPOTKANIA</Text></View>{GAMES.map(g=><Pressable key={g.id} onPress={()=>setSelected(g)} style={s.gameCard}><View style={s.gameTop}><Text style={s.muted}>{g.state==="LIVE"?"● MECZ NA ŻYWO":"NADCHODZĄCY"}</Text><Text style={g.state==="LIVE"?s.live:s.muted}>{g.state==="LIVE"?g.period:g.clock}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.away}</Text><Text style={s.gameScore}>{g.awayScore}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.home}</Text><Text style={s.gameScore}>{g.homeScore}</Text></View><Text style={s.tap}>DOTKNIJ, ABY ZOBACZYĆ STATYSTYKI  ›</Text></Pressable>)}</>}
+ {tab==="games"&&<><View style={s.sectionRow}><Text style={s.sectionTitle}>MECZE NBA</Text><Pressable onPress={loadGames}><Text style={s.live}>↻ ODŚWIEŻ</Text></Pressable></View><Text style={s.note}>DANE ESPN · AUTOAKTUALIZACJA CO 30 SEK. {lastUpdated?"· OSTATNIO: "+lastUpdated:""}</Text>{loadingGames&&games.length===0?<View style={s.panel}><Text style={s.note}>Pobieranie terminarza i wyników NBA…</Text></View>:null}{gamesError&&games.length===0?<View style={s.panel}><Text style={s.note}>Nie udało się pobrać meczów: {gamesError}</Text><Pressable onPress={loadGames} style={s.smallButton}><Text style={s.primaryText}>SPRÓBUJ PONOWNIE</Text></Pressable></View>:null}{!loadingGames&&games.length===0&&!gamesError?<View style={s.panel}><Text style={s.note}>Brak spotkań w aktualnym zestawieniu ESPN.</Text></View>:null}{games.map(g=><Pressable key={g.id} onPress={()=>setSelected(g)} style={s.gameCard}><View style={s.gameTop}><Text style={s.muted}>{g.state==="LIVE"?"● MECZ NA ŻYWO":g.state==="FINAL"?"MECZ ZAKOŃCZONY":"NADCHODZĄCY"}</Text><Text style={g.state==="LIVE"?s.live:s.muted}>{g.state==="LIVE"?g.period:g.state==="FINAL"?"KONIEC":g.clock}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.away}</Text><Text style={s.gameScore}>{g.awayScore}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.home}</Text><Text style={s.gameScore}>{g.homeScore}</Text></View><Text style={s.tap}>DOTKNIJ, ABY ZOBACZYĆ MECZ  ›</Text></Pressable>)}</>}
  {tab==="builder"&&<><Text style={s.sectionTitle}>TWORZENIE KUPONU</Text><View style={s.panel}><Text style={s.note}>OCR ZE SCREENSHOTU BETCLIC – DO DODANIA W KOLEJNYM ETAPIE</Text><Pressable style={s.upload} onPress={()=>Alert.alert("OCR","Import screenshotów dodamy w kolejnym etapie.")}><Text style={s.uploadIcon}>▧</Text><Text style={s.uploadTitle}>WYBIERZ SCREENSHOT</Text><Text style={s.note}>Odczyt kuponu i potwierdzenie rozpoznanych typów</Text></Pressable><Text style={s.fieldLabel}>ZAWODNIK</Text><TextInput value={player} onChangeText={setPlayer} placeholder="np. Shai Gilgeous-Alexander" placeholderTextColor="#79698A" style={s.input}/><View style={s.twoCol}><View style={{flex:1}}><Text style={s.fieldLabel}>DRUŻYNA</Text><TextInput value={team} onChangeText={setTeam} placeholder="OKC" placeholderTextColor="#79698A" style={s.input}/></View><View style={{flex:1}}><Text style={s.fieldLabel}>RYWAL</Text><TextInput value={opponent} onChangeText={setOpponent} placeholder="CHA" placeholderTextColor="#79698A" style={s.input}/></View></View><Text style={s.fieldLabel}>RYNEK</Text><View style={s.chips}>{MARKETS.map(m=><Pressable key={m} onPress={()=>setMarket(m)} style={[s.chip,market===m&&s.chipOn]}><Text style={s.chipText}>{m}</Text></Pressable>)}</View><Text style={s.fieldLabel}>KIERUNEK</Text><View style={s.twoCol}><Pressable onPress={()=>setDirection("OVER")} style={[s.direction,direction==="OVER"&&s.chipOn]}><Text style={s.chipText}>OVER</Text></Pressable><Pressable onPress={()=>setDirection("UNDER")} style={[s.direction,direction==="UNDER"&&s.chipOn]}><Text style={s.chipText}>UNDER</Text></Pressable></View><View style={s.twoCol}><View style={{flex:1}}><Text style={s.fieldLabel}>LINIA</Text><TextInput value={line} onChangeText={setLine} keyboardType="decimal-pad" placeholder="29.5" placeholderTextColor="#79698A" style={s.input}/></View><View style={{flex:1}}><Text style={s.fieldLabel}>KURS</Text><TextInput value={odds} onChangeText={setOdds} keyboardType="decimal-pad" placeholder="1.85" placeholderTextColor="#79698A" style={s.input}/></View></View><Pressable onPress={addPick} style={s.primary}><Text style={s.primaryText}>＋ DODAJ ZAKŁAD</Text></Pressable></View></>}
  {tab==="bets"&&<><View style={s.sectionRow}><Text style={s.sectionTitle}>TWOJE ZAKŁADY</Text><Text style={s.muted}>{active.length} AKTYWNE</Text></View>{!loaded?<Text style={s.note}>Wczytywanie…</Text>:picks.length===0?<View style={s.panel}><Text style={s.empty}>Nie masz jeszcze zakładów.</Text><Pressable onPress={()=>setTab("builder")} style={s.primary}><Text style={s.primaryText}>UTWÓRZ PIERWSZY KUPON</Text></Pressable></View>:<>{active.map(p=><View key={p.id} style={s.pickCard}><View style={s.sectionRow}><Text style={s.pickPlayer}>{p.player}</Text><Text style={s.live}>{p.status==="pending"?"W TRAKCIE":p.status.toUpperCase()}</Text></View><Text style={s.note}>{p.team||"—"} vs {p.opponent||"—"} · {p.direction} {p.line} {p.market}{p.odds?" · @"+p.odds:""}</Text><View style={s.sectionRow}><Text style={s.progress}>{p.current??"—"} / {p.line}</Text><Text style={s.note}>{p.current==null?"Brak aktualnych danych":(p.direction==="OVER"?Math.max(0,p.line-p.current):Math.max(0,p.current-p.line)).toFixed(1)+" do linii"}</Text></View>{p.current!=null&&<View style={s.progressTrack}><View style={[s.progressFill,{width:Math.min(100,p.current/p.line*100)+"%"}]}/></View>}{currentId===p.id?<View style={s.twoCol}><TextInput value={currentValue} onChangeText={setCurrentValue} keyboardType="decimal-pad" placeholder="Aktualna statystyka" placeholderTextColor="#79698A" style={[s.input,{flex:1}]}/><Pressable onPress={()=>updateCurrent(p)} style={s.smallButton}><Text style={s.primaryText}>ZAPISZ</Text></Pressable></View>:<Pressable onPress={()=>{setCurrentId(p.id);setCurrentValue(p.current==null?"":String(p.current));}} style={s.smallButton}><Text style={s.primaryText}>AKTUALIZUJ RĘCZNIE</Text></Pressable>}<View style={s.twoCol}><Pressable onPress={()=>settle(p,"hit")}><Text style={s.actionLink}>WYGRANY</Text></Pressable><Pressable onPress={()=>settle(p,"miss")}><Text style={s.actionLink}>PRZEGRANY</Text></Pressable><Pressable onPress={()=>settle(p,"void")}><Text style={s.actionLink}>ZWROT</Text></Pressable></View></View>)}{history.length>0&&<><Text style={s.sectionTitle}>HISTORIA</Text>{history.map(p=><View key={p.id} style={s.historyRow}><Text style={s.gameName}>{p.player} · {p.direction} {p.line} {p.market}</Text><Text style={s.muted}>{p.status.toUpperCase()}</Text></View>)}</>}</>}</>}
  </ScrollView>}
