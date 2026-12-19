@@ -218,7 +218,7 @@ export default function App(){
    const players=parseBoxscore(payload);
    if(!players.length)throw new Error("ESPN nie zwrócił tabeli zawodników dla tego meczu.");
    const updated={...game,players};
-   setSelected(updated);
+   setSelected(current=>current?.id===game.id?updated:current);
    setGames(old=>old.map(g=>g.id===game.id?updated:g));
    setPicks(old=>old.map(p=>{
     if(p.status!=="pending")return p;
@@ -234,7 +234,7 @@ export default function App(){
     if(!matchupValid)return p;if(!found.played)return {...p,courtStatus:found.courtStatus,lastTrackedAt:Date.now()};const value=marketValue(found,p.market);return {...p,current:value,projection:paceProjection(value,found.min),playerMinutes:found.min,courtStatus:found.courtStatus,lastTrackedAt:Date.now()};
    }));
   }catch(error:any){setBoxError(error?.message||"Nie udało się pobrać box score.");}
-  finally{boxscoreRequestsInFlight.current.delete(game.id);setBoxLoading(false);}
+  finally{boxscoreRequestsInFlight.current.delete(game.id);setBoxLoading(boxscoreRequestsInFlight.current.size>0);}
  }
  useEffect(()=>{loadGames();},[]);
  useEffect(()=>{
