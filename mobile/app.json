@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "NBA LIVE Tracker",
+    "slug": "nba-live-tracker",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.matlok.nbalivetracker",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#100819"
+      }
+    },
+    "plugins": [],
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
+    }
+  }
+}
