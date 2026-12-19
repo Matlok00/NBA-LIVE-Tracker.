@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
+import * as Notifications from "expo-notifications";
 import { recognizeText } from "expo-ocr-kit";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type Tab = "games" | "builder" | "bets";
+type Tab = "games" | "builder" | "bets" | "settings";
+type NotificationSettings = {enabled:boolean;halfLine:boolean;lineReached:boolean;settled:boolean;pace:boolean};
+const DEFAULT_NOTIFICATIONS:NotificationSettings={enabled:false,halfLine:true,lineReached:true,settled:true,pace:false};
+const NOTIFICATION_KEY="nba-live-tracker-notifications-v1";
 type Direction = "OVER" | "UNDER";
 type Market = "PTS"|"REB"|"AST"|"PRA"|"3PM"|"STL"|"BLK";
-type Pick = {id:string;player:string;team:string;opponent:string;market:Market;direction:Direction;line:number;odds?:number;current?:number;projection?:number;playerMinutes?:string;status:"pending"|"hit"|"miss"|"void";createdAt:number};
+type Pick = {id:string;player:string;team:string;opponent:string;market:Market;direction:Direction;line:number;odds?:number;current?:number;projection?:number;playerMinutes?:string;status:"pending"|"hit"|"miss"|"void";createdAt:number;notifiedHalf?:boolean;notifiedLine?:boolean;notifiedPace?:boolean;notifiedResult?:boolean};
 type Player = {id:string;name:string;team:string;min:string;pts:number;reb:number;ast:number;stl:number;blk:number;turnovers:number;fouls:number;played:boolean;fg:string;threePt:string;ft:string};
 type Game = {id:string;away:string;home:string;awayAbbr:string;homeAbbr:string;awayScore:string;homeScore:string;state:string;clock:string;period:string;players:Player[]};
 const KEY="nba-live-tracker-picks-v1";
@@ -75,11 +79,36 @@ export default function App(){
  const picksRef=useRef<Pick[]>([]);
  useEffect(()=>{picksRef.current=picks;},[picks]);
  const [loaded,setLoaded]=useState(false);
+ const [notificationSettings,setNotificationSettings]=useState<NotificationSettings>(DEFAULT_NOTIFICATIONS);
+ const [notificationPermission,setNotificationPermission]=useState("unknown");
  const [player,setPlayer]=useState("");const [team,setTeam]=useState("");const [opponent,setOpponent]=useState("");
  const [market,setMarket]=useState<Market>("PTS");const [direction,setDirection]=useState<Direction>("OVER");
  const [line,setLine]=useState("");const [odds,setOdds]=useState("");
  const [ocrText,setOcrText]=useState("");const [ocrLoading,setOcrLoading]=useState(false);
  const [currentId,setCurrentId]=useState<string|null>(null);const [currentValue,setCurrentValue]=useState("");
+ async function sendLocalNotification(title:string,body:string){
+  if(!notificationSettings.enabled)return;
+  try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,data:{source:"nba-live-tracker"}},trigger:null});}catch{}
+ }
+ async function enableNotifications(){
+  try{
+   const current=await Notifications.getPermissionsAsync();
+   const permission=current.granted?current:await Notifications.requestPermissionsAsync();
+   setNotificationPermission(permission.granted?"granted":"denied");
+   if(!permission.granted){Alert.alert("Powiadomienia wyłączone","Zezwól aplikacji na powiadomienia w ustawieniach Androida.");return false;}
+   if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("props-alerts",{name:"NBA Player Props",importance:Notifications.AndroidImportance.MAX,sound:"default",vibrationPattern:[0,250,150,250]});
+   return true;
+  }catch{Alert.alert("Błąd","Nie udało się włączyć powiadomień.");return false;}
+ }
+ async function toggleNotificationSetting(key:keyof NotificationSettings){
+  const next=!notificationSettings[key];
+  if(next&&!notificationSettings.enabled&&key!=="enabled"){
+   const granted=await enableNotifications();if(!granted)return;
+   const updated={...notificationSettings,enabled:true,[key]:true};setNotificationSettings(updated);await AsyncStorage.setItem(NOTIFICATION_KEY,JSON.stringify(updated));return;
+  }
+  if(key==="enabled"&&next){const granted=await enableNotifications();if(!granted)return;}
+  const updated={...notificationSettings,[key]:next};setNotificationSettings(updated);await AsyncStorage.setItem(NOTIFICATION_KEY,JSON.stringify(updated));
+ }
  async function importScreenshot(){
   try{
    const picked=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:0.9,allowsEditing:false});
@@ -184,13 +213,16 @@ export default function App(){
   }));
  }
  useEffect(()=>{
-  if(tab!=="bets"||!picks.some(p=>p.status==="pending"))return;
+  if(!picks.some(p=>p.status==="pending")||!games.some(g=>g.state==="LIVE"))return;
   refreshTrackedPicks();
-  const timer=setInterval(refreshTrackedPicks,10000);
-  return ()=>clearInterval(timer);
- },[tab,games]);
+  const timer=setInterval(()=>{if(AppState.currentState==="active")refreshTrackedPicks();},10000);
+  const subscription=AppState.addEventListener("change",state=>{if(state==="active")refreshTrackedPicks();});
+  return ()=>{clearInterval(timer);subscription.remove();};
+ },[games,picks.some(p=>p.status==="pending")]);
 
  useEffect(()=>{if(selected&&selected.state==="LIVE"){const timer=setInterval(()=>loadBoxscore(selected),10000);return ()=>clearInterval(timer);}},[selected?.id,selected?.state]);
+ useEffect(()=>{Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});},[]);
+ useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(NOTIFICATION_KEY);if(raw){const parsed=JSON.parse(raw);setNotificationSettings({...DEFAULT_NOTIFICATIONS,...parsed});}const permission=await Notifications.getPermissionsAsync();setNotificationPermission(permission.granted?"granted":"denied");}catch{} })();},[]);
  useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);setPicks(parsed.map((p:any)=>({...p,direction:p.direction||"OVER"})));}}catch{Alert.alert("Błąd","Nie udało się odczytać zapisanych kuponów.");}finally{setLoaded(true);}})();},[]);
  useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify(picks)).catch(()=>Alert.alert("Błąd","Nie udało się zapisać danych."));},[picks,loaded]);
  const active=picks.filter(p=>p.status==="pending");
