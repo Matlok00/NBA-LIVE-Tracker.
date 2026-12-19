@@ -82,6 +82,8 @@ export default function App(){
  useEffect(()=>{gamesRef.current=games;},[games]);
  const [loaded,setLoaded]=useState(false);
  const [notificationSettings,setNotificationSettings]=useState<NotificationSettings>(DEFAULT_NOTIFICATIONS);
+ const notificationSettingsRef=useRef<NotificationSettings>(DEFAULT_NOTIFICATIONS);
+ useEffect(()=>{notificationSettingsRef.current=notificationSettings;},[notificationSettings]);
  const [notificationPermission,setNotificationPermission]=useState("unknown");
  const [player,setPlayer]=useState("");const [team,setTeam]=useState("");const [opponent,setOpponent]=useState("");
  const [market,setMarket]=useState<Market>("PTS");const [direction,setDirection]=useState<Direction>("OVER");
@@ -89,7 +91,7 @@ export default function App(){
  const [ocrText,setOcrText]=useState("");const [ocrLoading,setOcrLoading]=useState(false);
  const [currentId,setCurrentId]=useState<string|null>(null);const [currentValue,setCurrentValue]=useState("");
  async function sendLocalNotification(title:string,body:string){
-  if(!notificationSettings.enabled)return;
+  if(!notificationSettingsRef.current.enabled)return;
   try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,channelId:"props-alerts",data:{source:"nba-live-tracker"}},trigger:null});}catch{}
  }
  async function enableNotifications(){
@@ -208,23 +210,23 @@ export default function App(){
     }
     if(entry.game.state==="FINAL"&&!player.played){
      changed=true;
-     if(!p.notifiedResult&&notificationSettings.settled)alerts.push({title:"Zakład rozliczony · zwrot",body:p.player+" nie wystąpił w meczu."});
+     if(!p.notifiedResult&&notificationSettingsRef.current.settled)alerts.push({title:"Zakład rozliczony · zwrot",body:p.player+" nie wystąpił w meczu."});
      return {...p,status:"void",notifiedResult:true};
     }
     if(!player.played)continue;
     const value=marketValue(player,p.market);
     const projection=paceProjection(value,player.min);
     let next={...p,current:value,projection,playerMinutes:player.min};
-    if(notificationSettings.halfLine&&!p.notifiedHalf&&value>=p.line*0.5){
+    if(notificationSettingsRef.current.halfLine&&!p.notifiedHalf&&value>=p.line*0.5){
      next.notifiedHalf=true;
      alerts.push({title:"Połowa linii osiągnięta",body:p.player+" · "+value+"/"+p.line+" "+p.market+" ("+p.direction+")."});
     }
     const lineCondition=p.direction==="OVER"?value>=p.line:value>p.line;
-    if(notificationSettings.lineReached&&!p.notifiedLine&&lineCondition){
+    if(notificationSettingsRef.current.lineReached&&!p.notifiedLine&&lineCondition){
      next.notifiedLine=true;
      alerts.push({title:p.direction==="OVER"?"Linia osiągnięta":"UNDER zagrożony",body:p.player+" · "+value+"/"+p.line+" "+p.market+" ("+p.direction+")."});
     }
-    if(notificationSettings.pace&&!p.notifiedPace&&projection!==undefined&&minutesValue(player.min)>=8){
+    if(notificationSettingsRef.current.pace&&!p.notifiedPace&&projection!==undefined&&minutesValue(player.min)>=8){
      const favourable=p.direction==="OVER"?projection>=p.line*1.15:projection<=p.line*0.85;
      const adverse=p.direction==="OVER"?projection<=p.line*0.85:projection>=p.line*1.15;
      if(favourable||adverse){
