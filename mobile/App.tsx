@@ -78,6 +78,7 @@ export default function App(){
  const [picks,setPicks]=useState<Pick[]>([]);
  const picksRef=useRef<Pick[]>([]);
  const gamesRef=useRef<Game[]>([]);
+ const trackedPollInFlight=useRef(false);
  useEffect(()=>{picksRef.current=picks;},[picks]);
  useEffect(()=>{gamesRef.current=games;},[games]);
  const [loaded,setLoaded]=useState(false);
@@ -174,6 +175,9 @@ export default function App(){
  useEffect(()=>{loadGames();},[]);
  useEffect(()=>{const hasLive=games.some(g=>g.state==="LIVE");const timer=setInterval(loadGames,hasLive?5000:60000);return ()=>clearInterval(timer);},[games.some(g=>g.state==="LIVE")]);
  async function refreshTrackedPicks(){
+  if(trackedPollInFlight.current)return;
+  trackedPollInFlight.current=true;
+  try{
   const tracked=picksRef.current.filter(p=>p.status==="pending"&&(p.team.trim()||p.opponent.trim()));
   const norm=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]/g,"");
   const matches=(p:Pick,g:Game)=>{
@@ -249,6 +253,7 @@ export default function App(){
   });
   if(changed){picksRef.current=nextPicks;setPicks(nextPicks);}
   for(const alert of alerts)await sendLocalNotification(alert.title,alert.body);
+  }finally{trackedPollInFlight.current=false;}
  }
  useEffect(()=>{
   if(!picks.some(p=>p.status==="pending"))return;
