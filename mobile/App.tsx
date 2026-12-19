@@ -77,7 +77,9 @@ export default function App(){
  const [lastUpdated,setLastUpdated]=useState("");
  const [picks,setPicks]=useState<Pick[]>([]);
  const picksRef=useRef<Pick[]>([]);
+ const gamesRef=useRef<Game[]>([]);
  useEffect(()=>{picksRef.current=picks;},[picks]);
+ useEffect(()=>{gamesRef.current=games;},[games]);
  const [loaded,setLoaded]=useState(false);
  const [notificationSettings,setNotificationSettings]=useState<NotificationSettings>(DEFAULT_NOTIFICATIONS);
  const [notificationPermission,setNotificationPermission]=useState("unknown");
@@ -88,7 +90,7 @@ export default function App(){
  const [currentId,setCurrentId]=useState<string|null>(null);const [currentValue,setCurrentValue]=useState("");
  async function sendLocalNotification(title:string,body:string){
   if(!notificationSettings.enabled)return;
-  try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,data:{source:"nba-live-tracker"}},trigger:null});}catch{}
+  try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,channelId:"props-alerts",data:{source:"nba-live-tracker"}},trigger:null});}catch{}
  }
  async function enableNotifications(){
   try{
@@ -181,7 +183,7 @@ export default function App(){
    if(o)return has(away,o)||has(home,o);
    return false;
   };
-  const relevant=games.filter(g=>(g.state==="LIVE"||g.state==="FINAL")&&tracked.some(p=>matches(p,g)));
+  const relevant=gamesRef.current.filter(g=>(g.state==="LIVE"||g.state==="FINAL")&&tracked.some(p=>matches(p,g)));
   if(!relevant.length)return;
   const summaries=await Promise.all(relevant.map(async g=>{
    try{
@@ -246,12 +248,12 @@ export default function App(){
   for(const alert of alerts)await sendLocalNotification(alert.title,alert.body);
  }
  useEffect(()=>{
-  if(!picks.some(p=>p.status==="pending")||!games.some(g=>g.state==="LIVE"))return;
+  if(!picks.some(p=>p.status==="pending"))return;
   refreshTrackedPicks();
   const timer=setInterval(()=>{if(AppState.currentState==="active")refreshTrackedPicks();},10000);
   const subscription=AppState.addEventListener("change",state=>{if(state==="active")refreshTrackedPicks();});
   return ()=>{clearInterval(timer);subscription.remove();};
- },[games,picks.some(p=>p.status==="pending")]);
+ },[picks.some(p=>p.status==="pending")]);
 
  useEffect(()=>{if(selected&&selected.state==="LIVE"){const timer=setInterval(()=>loadBoxscore(selected),10000);return ()=>clearInterval(timer);}},[selected?.id,selected?.state]);
  useEffect(()=>{Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});},[]);
