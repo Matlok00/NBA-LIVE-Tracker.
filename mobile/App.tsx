@@ -80,6 +80,8 @@ export default function App(){
  const picksRef=useRef<Pick[]>([]);
  const gamesRef=useRef<Game[]>([]);
  const trackedPollInFlight=useRef(false);
+ const scoreboardRequestInFlight=useRef(false);
+ const boxscoreRequestsInFlight=useRef(new Set<string>());
  useEffect(()=>{picksRef.current=picks;},[picks]);
  useEffect(()=>{gamesRef.current=games;},[games]);
  const [loaded,setLoaded]=useState(false);
@@ -163,11 +165,15 @@ export default function App(){
   Alert.alert("Typ wczytany","Sprawdź zawodnika, rynek, kierunek, linię i kurs. Następnie dodaj zakład.");
  }
  async function loadGames(){
+  if(scoreboardRequestInFlight.current)return;
+  scoreboardRequestInFlight.current=true;
   try{const response=await fetch(SCOREBOARD_URL);if(!response.ok)throw new Error("Serwer wyników zwrócił błąd "+response.status);const payload=await response.json();const nextGames=mapScoreboard(payload);setGames(nextGames);setSelected(current=>current?{...(nextGames.find(g=>g.id===current.id)||current),players:current.players}:null);setGamesError("");setLastUpdated(new Date().toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));}
   catch(error:any){setGamesError(error?.message||"Nie udało się pobrać wyników.");}
-  finally{setLoadingGames(false);}
+  finally{scoreboardRequestInFlight.current=false;setLoadingGames(false);}
  }
  async function loadBoxscore(game:Game){
+  if(boxscoreRequestsInFlight.current.has(game.id))return;
+  boxscoreRequestsInFlight.current.add(game.id);
   setBoxLoading(true);setBoxError("");
   try{
    const response=await fetch("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event="+encodeURIComponent(game.id));
@@ -192,7 +198,7 @@ export default function App(){
     if(!matchupValid||!found.played)return p;const value=marketValue(found,p.market);return {...p,current:value,projection:paceProjection(value,found.min),playerMinutes:found.min,lastTrackedAt:Date.now()};
    }));
   }catch(error:any){setBoxError(error?.message||"Nie udało się pobrać box score.");}
-  finally{setBoxLoading(false);}
+  finally{boxscoreRequestsInFlight.current.delete(game.id);setBoxLoading(false);}
  }
  useEffect(()=>{loadGames();},[]);
  useEffect(()=>{const hasLive=games.some(g=>g.state==="LIVE");const timer=setInterval(loadGames,hasLive?5000:60000);return ()=>clearInterval(timer);},[games.some(g=>g.state==="LIVE")]);
