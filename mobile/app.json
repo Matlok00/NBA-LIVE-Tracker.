@@ -21,7 +21,8 @@
     },
     "plugins": [
       "expo-updates",
-      "expo-image-picker"
+      "expo-image-picker",
+      "expo-notifications"
     ],
     "extra": {
       "eas": {
