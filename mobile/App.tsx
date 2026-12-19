@@ -7,11 +7,38 @@ type Tab = "games" | "builder" | "bets";
 type Direction = "OVER" | "UNDER";
 type Market = "PTS"|"REB"|"AST"|"PRA"|"3PM"|"STL"|"BLK";
 type Pick = {id:string;player:string;team:string;opponent:string;market:Market;direction:Direction;line:number;odds?:number;current?:number;status:"pending"|"hit"|"miss"|"void";createdAt:number};
-type Player = {name:string;min:string;pts:number;reb:number;ast:number;stl:number;blk:number;fg:string};
-type Game = {id:string;away:string;home:string;awayScore:string;homeScore:string;state:string;clock:string;period:string;players:Player[]};
+type Player = {id:string;name:string;team:string;min:string;pts:number;reb:number;ast:number;stl:number;blk:number;turnovers:number;fouls:number;fg:string;threePt:string;ft:string};
+type Game = {id:string;away:string;home:string;awayAbbr:string;homeAbbr:string;awayScore:string;homeScore:string;state:string;clock:string;period:string;players:Player[]};
 const KEY="nba-live-tracker-picks-v1";
 const PURPLE="#B56CFF";
 const SCOREBOARD_URL="https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard";
+function statNumber(value:any):number{const n=Number(String(value??"0").replace(/[^0-9.-]/g,""));return Number.isFinite(n)?n:0;}
+function parseBoxscore(payload:any):Player[]{
+ const result:Player[]=[];
+ const groups=payload?.boxscore?.players||[];
+ for(const group of groups){
+  const team=group?.team?.abbreviation||group?.team?.shortDisplayName||group?.team?.displayName||"";
+  for(const block of group?.statistics||[]){
+   const keys=(block?.keys||block?.labels||[]).map((x:any)=>String(x).toLowerCase());
+   for(const row of block?.athletes||[]){
+    const values=row?.stats||[];
+    const get=(...names:string[])=>{const index=keys.findIndex((k:string)=>names.includes(k.toLowerCase()));return index>=0?String(values[index]??"0"):"0";};
+    const athlete=row?.athlete||{};
+    const name=athlete.displayName||athlete.fullName||athlete.shortName;
+    if(!name)continue;
+    const min=get("minutes","min");
+    const fg=get("fieldgoalsmade-fieldgoalsattempted","fg","field goals");
+    const three=get("threepointfieldgoalsmade-threepointfieldgoalsattempted","3pt","3p");
+    const ft=get("freethrowsmade-freethrowsattempted","ft");
+    const existing=result.find(p=>p.id===String(athlete.id||name));
+    const player:Player={id:String(athlete.id||name),name,team,min,pts:statNumber(get("points","pts")),reb:statNumber(get("rebounds","reb")),ast:statNumber(get("assists","ast")),stl:statNumber(get("steals","stl")),blk:statNumber(get("blocks","blk")),turnovers:statNumber(get("turnovers","to")),fouls:statNumber(get("fouls","pf")),fg,threePt:three,ft};
+    if(existing)Object.assign(existing,player);else result.push(player);
+   }
+  }
+ }
+ return result;
+}
+function marketValue(player:Player,market:Market):number{return market==="PTS"?player.pts:market==="REB"?player.reb:market==="AST"?player.ast:market==="3PM"?statNumber(player.threePt.split("-")[0]):market==="STL"?player.stl:market==="BLK"?player.blk:player.pts+player.reb+player.ast;}
 function mapScoreboard(payload:any):Game[]{
  return (payload?.events||[]).map((event:any)=>{
   const competition=event.competitions?.[0];
@@ -24,7 +51,7 @@ function mapScoreboard(payload:any):Game[]{
   const startLabel=start?new Date(start).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"}):"—";
   const periodNumber=status.period||0;
   const periodLabel=state==="LIVE"?(periodNumber+" . KWARTA") :state==="FINAL"?"KONIEC":"START MECZU";
-  return {id:String(event.id),away:away?.team?.displayName||away?.team?.name||"Nieznana drużyna",home:home?.team?.displayName||home?.team?.name||"Nieznana drużyna",awayScore:away?.score??"—",homeScore:home?.score??"—",state,clock:state==="LIVE"?(status.displayClock||"—"):state==="FINAL"?"":startLabel,period:periodLabel,players:[]} as Game;
+  return {id:String(event.id),away:away?.team?.displayName||away?.team?.name||"Nieznana drużyna",home:home?.team?.displayName||home?.team?.name||"Nieznana drużyna",awayAbbr:away?.team?.abbreviation||"",homeAbbr:home?.team?.abbreviation||"",awayScore:away?.score??"—",homeScore:home?.score??"—",state,clock:state==="LIVE"?(status.displayClock||"—"):state==="FINAL"?"":startLabel,period:periodLabel,players:[]} as Game;
  });
 }
 const MARKETS:Market[]=["PTS","REB","AST","PRA","3PM","STL","BLK"];
@@ -34,6 +61,8 @@ export default function App(){
  const [games,setGames]=useState<Game[]>([]);
  const [loadingGames,setLoadingGames]=useState(true);
  const [gamesError,setGamesError]=useState("");
+ const [boxLoading,setBoxLoading]=useState(false);
+ const [boxError,setBoxError]=useState("");
  const [lastUpdated,setLastUpdated]=useState("");
  const [picks,setPicks]=useState<Pick[]>([]);
  const [loaded,setLoaded]=useState(false);
@@ -46,7 +75,30 @@ export default function App(){
   catch(error:any){setGamesError(error?.message||"Nie udało się pobrać wyników.");}
   finally{setLoadingGames(false);}
  }
+ async function loadBoxscore(game:Game){
+  setBoxLoading(true);setBoxError("");
+  try{
+   const response=await fetch("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event="+encodeURIComponent(game.id));
+   if(!response.ok)throw new Error("ESPN HTTP "+response.status);
+   const payload=await response.json();
+   const players=parseBoxscore(payload);
+   if(!players.length)throw new Error("ESPN nie zwrócił tabeli zawodników dla tego meczu.");
+   const updated={...game,players};
+   setSelected(updated);
+   setGames(old=>old.map(g=>g.id===game.id?updated:g));
+   setPicks(old=>old.map(p=>{
+    if(p.status!=="pending")return p;
+    const found=players.find(x=>x.name.toLowerCase()===p.player.trim().toLowerCase()||x.name.toLowerCase().includes(p.player.trim().toLowerCase()));
+    if(!found)return p;
+    const teamMatch=!p.team||[game.awayAbbr,game.homeAbbr,game.away,game.home].some(v=>v.toLowerCase()===p.team.toLowerCase());
+    const opponentMatch=!p.opponent||[game.awayAbbr,game.homeAbbr,game.away,game.home].some(v=>v.toLowerCase()===p.opponent.toLowerCase());
+    return teamMatch&&opponentMatch?{...p,current:marketValue(found,p.market)}:p;
+   }));
+  }catch(error:any){setBoxError(error?.message||"Nie udało się pobrać box score.");}
+  finally{setBoxLoading(false);}
+ }
  useEffect(()=>{loadGames();const timer=setInterval(loadGames,30000);return ()=>clearInterval(timer);},[]);
+ useEffect(()=>{if(selected&&selected.state==="LIVE"){const timer=setInterval(()=>loadBoxscore(selected),30000);return ()=>clearInterval(timer);}},[selected?.id,selected?.state]);
  useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);setPicks(parsed.map((p:any)=>({...p,direction:p.direction||"OVER"})));}}catch{Alert.alert("Błąd","Nie udało się odczytać zapisanych kuponów.");}finally{setLoaded(true);}})();},[]);
  useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify(picks)).catch(()=>Alert.alert("Błąd","Nie udało się zapisać danych."));},[picks,loaded]);
  const active=picks.filter(p=>p.status==="pending");
@@ -67,9 +119,9 @@ export default function App(){
  return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content" backgroundColor="#100819"/><KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==="ios"?"padding":undefined}>
  <View style={s.header}><View><Text style={s.eyebrow}>NBA • PLAYER PROPS</Text><Text style={s.brand}>{selected?"SZCZEGÓŁY MECZU":"NBA LIVE TRACKER"}</Text></View><View style={s.ball}><Text style={{fontSize:22}}>🏀</Text></View></View>
  {selected?<ScrollView contentContainerStyle={s.content}>
-  <Pressable onPress={()=>setSelected(null)}><Text style={s.back}>‹  WSZYSTKIE MECZE</Text></Pressable>
+  <Pressable onPress={()=>setSelected(null)}><Text style={s.back}>‹  WSZYSTKIE MECZE</Text></Pressable><Pressable onPress={()=>loadBoxscore(selected)} style={s.smallButton}><Text style={s.primaryText}>↻ ODŚWIEŻ BOX SCORE</Text></Pressable>
   <View style={s.scoreCard}><Text style={s.teamName}>{selected.away}</Text><View style={s.scoreLine}><Text style={s.score}>{selected.awayScore}</Text><View style={{alignItems:"center"}}><Text style={s.live}>{selected.state==="LIVE"?"● LIVE":selected.state==="FINAL"?"KONIEC":"NADCHODZĄCY"}</Text><Text style={s.clock}>{selected.period}</Text><Text style={s.clock}>{selected.clock}</Text></View><Text style={s.score}>{selected.homeScore}</Text></View><Text style={[s.teamName,{textAlign:"right"}]}>{selected.home}</Text></View>
-  <Text style={s.sectionTitle}>BOX SCORE</Text><View style={s.panel}><Text style={s.note}>Statystyki zawodników nie są jeszcze podłączone. W kolejnym etapie dodamy prawdziwy box score z minutami, punktami, zbiórkami i asystami.</Text></View>
+  <View style={s.sectionRow}><Text style={s.sectionTitle}>BOX SCORE</Text><Text style={s.muted}>DANE ESPN</Text></View>{boxLoading&&<Text style={s.note}>Pobieranie statystyk zawodników…</Text>}{boxError!==""&&<View style={s.panel}><Text style={s.note}>{boxError}</Text><Pressable onPress={()=>loadBoxscore(selected)}><Text style={s.live}>SPRÓBUJ PONOWNIE</Text></Pressable></View>}{selected.players.length>0?<><View style={s.boxHead}><Text style={[s.boxCell,s.boxName]}>ZAWODNIK</Text>{["MIN","PTS","REB","AST","STL","BLK"].map(x=><Text key={x} style={s.boxCell}>{x}</Text>)}</View>{selected.players.map(p=><View key={p.id} style={s.boxRow}><View style={s.boxName}><Text style={s.boxPlayer}>{p.name}</Text><Text style={s.muted}>{p.team}</Text></View>{[p.min,String(p.pts),String(p.reb),String(p.ast),String(p.stl),String(p.blk)].map((v,i)=><Text key={i} style={s.boxCell}>{v}</Text>)}</View>)}</>:<View style={s.panel}><Text style={s.note}>Box score nie został jeszcze pobrany. Naciśnij „ODŚWIEŻ BOX SCORE”. Statystyki będą dostępne, gdy ESPN opublikuje dane meczu.</Text></View>}</>
  </ScrollView>:<ScrollView contentContainerStyle={s.content}>
  {tab==="games"&&<><View style={s.sectionRow}><Text style={s.sectionTitle}>MECZE NBA</Text><Pressable onPress={loadGames}><Text style={s.live}>↻ ODŚWIEŻ</Text></Pressable></View><Text style={s.note}>DANE ESPN · AUTOAKTUALIZACJA CO 30 SEK. {lastUpdated?"· OSTATNIO: "+lastUpdated:""}</Text>{loadingGames&&games.length===0?<View style={s.panel}><Text style={s.note}>Pobieranie terminarza i wyników NBA…</Text></View>:null}{gamesError&&games.length===0?<View style={s.panel}><Text style={s.note}>Nie udało się pobrać meczów: {gamesError}</Text><Pressable onPress={loadGames} style={s.smallButton}><Text style={s.primaryText}>SPRÓBUJ PONOWNIE</Text></Pressable></View>:null}{!loadingGames&&games.length===0&&!gamesError?<View style={s.panel}><Text style={s.note}>Brak spotkań w aktualnym zestawieniu ESPN.</Text></View>:null}{games.map(g=><Pressable key={g.id} onPress={()=>setSelected(g)} style={s.gameCard}><View style={s.gameTop}><Text style={s.muted}>{g.state==="LIVE"?"● MECZ NA ŻYWO":g.state==="FINAL"?"MECZ ZAKOŃCZONY":"NADCHODZĄCY"}</Text><Text style={g.state==="LIVE"?s.live:s.muted}>{g.state==="LIVE"?g.period+" · "+g.clock:g.state==="FINAL"?"KONIEC":g.clock}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.away}</Text><Text style={s.gameScore}>{g.awayScore}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.home}</Text><Text style={s.gameScore}>{g.homeScore}</Text></View><Text style={s.tap}>DOTKNIJ, ABY ZOBACZYĆ MECZ  ›</Text></Pressable>)}</>}
  {tab==="builder"&&<><Text style={s.sectionTitle}>TWORZENIE KUPONU</Text><View style={s.panel}><Text style={s.note}>OCR ZE SCREENSHOTU BETCLIC – DO DODANIA W KOLEJNYM ETAPIE</Text><Pressable style={s.upload} onPress={()=>Alert.alert("OCR","Import screenshotów dodamy w kolejnym etapie.")}><Text style={s.uploadIcon}>▧</Text><Text style={s.uploadTitle}>WYBIERZ SCREENSHOT</Text><Text style={s.note}>Odczyt kuponu i potwierdzenie rozpoznanych typów</Text></Pressable><Text style={s.fieldLabel}>ZAWODNIK</Text><TextInput value={player} onChangeText={setPlayer} placeholder="np. Shai Gilgeous-Alexander" placeholderTextColor="#79698A" style={s.input}/><View style={s.twoCol}><View style={{flex:1}}><Text style={s.fieldLabel}>DRUŻYNA</Text><TextInput value={team} onChangeText={setTeam} placeholder="OKC" placeholderTextColor="#79698A" style={s.input}/></View><View style={{flex:1}}><Text style={s.fieldLabel}>RYWAL</Text><TextInput value={opponent} onChangeText={setOpponent} placeholder="CHA" placeholderTextColor="#79698A" style={s.input}/></View></View><Text style={s.fieldLabel}>RYNEK</Text><View style={s.chips}>{MARKETS.map(m=><Pressable key={m} onPress={()=>setMarket(m)} style={[s.chip,market===m&&s.chipOn]}><Text style={s.chipText}>{m}</Text></Pressable>)}</View><Text style={s.fieldLabel}>KIERUNEK</Text><View style={s.twoCol}><Pressable onPress={()=>setDirection("OVER")} style={[s.direction,direction==="OVER"&&s.chipOn]}><Text style={s.chipText}>OVER</Text></Pressable><Pressable onPress={()=>setDirection("UNDER")} style={[s.direction,direction==="UNDER"&&s.chipOn]}><Text style={s.chipText}>UNDER</Text></Pressable></View><View style={s.twoCol}><View style={{flex:1}}><Text style={s.fieldLabel}>LINIA</Text><TextInput value={line} onChangeText={setLine} keyboardType="decimal-pad" placeholder="29.5" placeholderTextColor="#79698A" style={s.input}/></View><View style={{flex:1}}><Text style={s.fieldLabel}>KURS</Text><TextInput value={odds} onChangeText={setOdds} keyboardType="decimal-pad" placeholder="1.85" placeholderTextColor="#79698A" style={s.input}/></View></View><Pressable onPress={addPick} style={s.primary}><Text style={s.primaryText}>＋ DODAJ ZAKŁAD</Text></Pressable></View></>}
@@ -79,5 +131,6 @@ export default function App(){
  </KeyboardAvoidingView></SafeAreaView>;
 }
 const s=StyleSheet.create({
+ boxHead:{flexDirection:"row",backgroundColor:"#2B1A39",paddingVertical:10,borderTopLeftRadius:9,borderTopRightRadius:9},boxRow:{flexDirection:"row",backgroundColor:"#1B1028",borderBottomWidth:1,borderBottomColor:"#33213F",paddingVertical:10,alignItems:"center"},boxCell:{color:"#DCCFE8",fontSize:9,width:37,textAlign:"center",fontWeight:"800"},boxName:{flex:1,paddingLeft:8,minWidth:95},boxPlayer:{color:"#fff",fontSize:10,fontWeight:"800"},
  safe:{flex:1,backgroundColor:"#100819"},header:{paddingHorizontal:18,paddingTop:12,paddingBottom:14,flexDirection:"row",alignItems:"center",justifyContent:"space-between",borderBottomWidth:1,borderBottomColor:"#2D1C3B"},eyebrow:{color:"#BCA4D1",fontSize:9,fontWeight:"900",letterSpacing:2},brand:{color:"#fff",fontSize:20,fontWeight:"900",marginTop:4},ball:{width:42,height:42,borderRadius:14,backgroundColor:"#28163A",alignItems:"center",justifyContent:"center"},content:{padding:16,paddingBottom:28},sectionRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:12},sectionTitle:{color:"#fff",fontSize:15,fontWeight:"900",letterSpacing:.5,marginTop:8,marginBottom:12},muted:{color:"#9E8CAD",fontSize:9,fontWeight:"800"},gameCard:{backgroundColor:"#1B1028",borderWidth:1,borderColor:"#3E2851",borderRadius:15,padding:15,marginBottom:12},gameTop:{flexDirection:"row",justifyContent:"space-between",marginBottom:12},gameTeam:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginVertical:5},gameName:{color:"#F7F1FC",fontSize:14,fontWeight:"700"},gameScore:{color:"#fff",fontSize:21,fontWeight:"900",minWidth:35,textAlign:"right"},live:{color:"#49D9A2",fontSize:9,fontWeight:"900"},tap:{color:"#B78AE0",fontSize:9,fontWeight:"800",marginTop:13},nav:{flexDirection:"row",backgroundColor:"#170D22",borderTopWidth:1,borderTopColor:"#382348",paddingTop:10,paddingBottom:7},navItem:{flex:1,alignItems:"center",gap:3},navIcon:{color:"#8E7A9F",fontSize:20,fontWeight:"800"},navLabel:{color:"#8E7A9F",fontSize:9,fontWeight:"900",letterSpacing:.5},navActive:{color:"#C78AFF"},back:{color:"#C78AFF",fontSize:12,fontWeight:"900",marginBottom:14},scoreCard:{backgroundColor:"#1B1028",borderRadius:16,borderWidth:1,borderColor:"#4A3060",padding:15,marginBottom:20},teamName:{color:"#D9CBE5",fontSize:12,fontWeight:"800"},scoreLine:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginVertical:12},score:{color:"#fff",fontSize:38,fontWeight:"900"},clock:{color:"#D6C5E5",fontSize:11,fontWeight:"800",marginTop:4},note:{color:"#9584A5",fontSize:10,lineHeight:15,marginBottom:10},tableHead:{flexDirection:"row",backgroundColor:"#2B1A39",paddingVertical:10},tableRow:{flexDirection:"row",backgroundColor:"#1B1028",borderBottomWidth:1,borderBottomColor:"#33213F",paddingVertical:12},cell:{color:"#DCCFE8",fontSize:10,width:48,textAlign:"center",fontWeight:"700"},nameCell:{width:170,textAlign:"left",paddingLeft:9},playerName:{color:"#fff"},panel:{backgroundColor:"#1B1028",borderWidth:1,borderColor:"#432B56",borderRadius:15,padding:14,marginBottom:14},upload:{borderWidth:1,borderStyle:"dashed",borderColor:"#76509A",borderRadius:12,padding:18,alignItems:"center",marginVertical:12},uploadIcon:{fontSize:28,color:"#C78AFF"},uploadTitle:{color:"#E5D2F5",fontWeight:"900",fontSize:12,marginVertical:7},fieldLabel:{color:"#B9A7CA",fontSize:9,fontWeight:"900",letterSpacing:1,marginTop:10,marginBottom:6},input:{backgroundColor:"#100819",borderWidth:1,borderColor:"#48265F",borderRadius:10,color:"#fff",paddingHorizontal:12,paddingVertical:10,fontSize:13,minWidth:0},twoCol:{flexDirection:"row",gap:9,marginTop:8,alignItems:"center"},chips:{flexDirection:"row",flexWrap:"wrap",gap:7,marginTop:5},chip:{borderWidth:1,borderColor:"#513366",backgroundColor:"#160D21",borderRadius:9,paddingVertical:8,paddingHorizontal:12},chipOn:{backgroundColor:"#49266A",borderColor:PURPLE},chipText:{color:"#fff",fontSize:11,fontWeight:"900"},direction:{flex:1,alignItems:"center",padding:12,borderRadius:9,backgroundColor:"#21152C",borderWidth:1,borderColor:"#513366"},primary:{backgroundColor:PURPLE,borderRadius:11,padding:14,alignItems:"center",marginTop:15},primaryText:{color:"#170D22",fontWeight:"900",fontSize:11},pickCard:{backgroundColor:"#1B1028",borderWidth:1,borderColor:"#432B56",borderRadius:14,padding:13,marginBottom:12},pickPlayer:{color:"#fff",fontSize:13,fontWeight:"900",flex:1},progress:{color:"#C78AFF",fontSize:21,fontWeight:"900"},progressTrack:{height:6,backgroundColor:"#382447",borderRadius:8,overflow:"hidden",marginBottom:10},progressFill:{height:6,backgroundColor:PURPLE},smallButton:{backgroundColor:"#B56CFF",padding:12,borderRadius:9,alignItems:"center",marginTop:9},actionLink:{color:"#C78AFF",fontSize:10,fontWeight:"900",paddingVertical:12},historyRow:{flexDirection:"row",justifyContent:"space-between",padding:12,backgroundColor:"#1B1028",borderRadius:9,marginBottom:7},empty:{color:"#B7A7C5",textAlign:"center",padding:18}
 });
