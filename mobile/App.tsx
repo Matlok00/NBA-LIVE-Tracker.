@@ -92,7 +92,7 @@ export default function App(){
  const [currentId,setCurrentId]=useState<string|null>(null);const [currentValue,setCurrentValue]=useState("");
  async function sendLocalNotification(title:string,body:string){
   if(!notificationSettingsRef.current.enabled)return;
-  try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,channelId:"props-alerts",data:{source:"nba-live-tracker"}},trigger:null});}catch{}
+  try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,data:{source:"nba-live-tracker"}},trigger:null});}catch{}
  }
  async function enableNotifications(){
   try{
@@ -238,7 +238,7 @@ export default function App(){
     if(entry.game.state==="FINAL"){
      const won=p.direction==="OVER"?value>p.line:value<p.line;
      const push=value===p.line;
-     const status=push?"void":won?"hit":"miss";
+     const status:Pick["status"]=push?"void":won?"hit":"miss";
      if(!next.notifiedResult&&notificationSettings.settled)alerts.push({title:status==="hit"?"Zakład wygrany":status==="miss"?"Zakład przegrany":"Zakład zwrócony",body:p.player+" · wynik końcowy "+value+" "+p.market+" przy linii "+p.line+"."});
      next.status=status;next.notifiedResult=true;
     }
