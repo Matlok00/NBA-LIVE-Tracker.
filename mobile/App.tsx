@@ -143,10 +143,16 @@ export default function App(){
  async function refreshTrackedPicks(){
   const tracked=picksRef.current.filter(p=>p.status==="pending"&&(p.team.trim()||p.opponent.trim()));
   const norm=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]/g,"");
-  const relevant=games.filter(g=>(g.state==="LIVE"||g.state==="FINAL")&&(()=>{
-   const teams=[g.awayAbbr,g.homeAbbr,g.away,g.home].map(norm);
-   return tracked.some(p=>[p.team,p.opponent].filter(Boolean).every(v=>teams.some(t=>t===norm(v)||t.includes(norm(v))||norm(v).includes(t))));
-  })());
+  const matches=(p:Pick,g:Game)=>{
+   const away=[g.awayAbbr,g.away].map(norm),home=[g.homeAbbr,g.home].map(norm);
+   const has=(values:string[],candidate:string)=>!!candidate&&values.some(v=>v&&(v===candidate||v.includes(candidate)||candidate.includes(v)));
+   const t=norm(p.team),o=norm(p.opponent);
+   if(t&&o)return (has(away,t)&&has(home,o))||(has(home,t)&&has(away,o));
+   if(t)return has(away,t)||has(home,t);
+   if(o)return has(away,o)||has(home,o);
+   return false;
+  };
+  const relevant=games.filter(g=>(g.state==="LIVE"||g.state==="FINAL")&&tracked.some(p=>matches(p,g)));
   if(!relevant.length)return;
   const summaries=await Promise.all(relevant.map(async g=>{
    try{
@@ -161,8 +167,7 @@ export default function App(){
   setPicks(old=>old.map(p=>{
    if(p.status!=="pending")return p;
    for(const entry of valid){
-    const teams=[entry.game.awayAbbr,entry.game.homeAbbr,entry.game.away,entry.game.home].map(norm);
-    if([p.team,p.opponent].filter(Boolean).some(v=>!teams.some(t=>t===norm(v)||t.includes(norm(v))||norm(v).includes(t))))continue;
+    if(!matches(p,entry.game))continue;
     const player=entry.players.find((x:Player)=>norm(x.name)===norm(p.player));
     if(!player)continue;
     if(entry.game.state==="FINAL"&&!player.played)return {...p,status:"void"};
