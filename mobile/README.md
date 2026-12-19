@@ -1,27 +1,19 @@
 # NBA LIVE Tracker — Android
 
-Mobile application built with Expo / React Native. The source of truth is the code in this directory.
+Expo / React Native Android app. The project root documentation is in [../README.md](../README.md).
 
-## Current implementation
+## Current features
 
-- ESPN NBA scoreboard with game status, score, quarter and clock.
-- Automatic scoreboard refresh: every 5 seconds while at least one game is live; every 60 seconds otherwise.
-- ESPN game summary with player minutes, points, rebounds, assists, steals, blocks, turnovers, fouls and shooting splits.
-- Selected live-game box score refreshes every 10 seconds.
-- Player-prop tracker with local persistence through AsyncStorage.
-- Automatic tracking for picks with player name, team and opponent matched to the correct game; active picks refresh every 10 seconds while the app is active.
-- Automatic settlement after a game is final; players who did not appear are marked void.
-- 48-minute pace extrapolation is shown as a pace estimate, not a predictive model.
-- Configurable local notifications: half-line milestone, OVER line reached / UNDER line crossed, favourable or adverse pace, and final settlement. Settings and one-time alert flags are stored locally.
-- Betclic screenshot OCR runs on-device and attempts to prefill one selection. The user must verify every field; multi-selection parsing is not implemented.
-
-## Data limitations
-
-- Scoreboard and box score use ESPN public endpoints. ESPN may delay or change its response structure; no data freshness guarantee is provided.
-- A player statistic can update only after ESPN publishes the relevant box-score update.
-- Picks and notification settings are stored locally on this device. Remote push alerts while the app is closed, cloud sync, multi-device accounts, historical analytics and advanced player profiles are not implemented.
-- Android may pause polling while the app is backgrounded or closed; local alerts are not guaranteed outside an active app session.
-- OCR is heuristic and may misread text, odds, market or line.
+- ESPN NBA scoreboard and live scores; 5-second refresh during live games and 60-second refresh otherwise. Scoreboard polling pauses in the background and refreshes when the app returns.
+- ESPN player box scores and selected-game refresh every 10 seconds.
+- Player props: PTS, REB, AST, PRA, 3PM, STL and BLK; OVER / UNDER; line and odds.
+- Betclic screenshot OCR with multi-candidate review. OCR results must be checked before saving.
+- Automatic live stat tracking every 10 seconds while the app is active, with player minutes, update timestamp and a simple 48-minute pace estimate.
+- Player on-court state based on ESPN starter metadata and play-by-play: ON COURT, BENCH or NO DATA.
+- Automatic settlement when final player stats are available; pushes and players with no recorded minutes are void. Missing final data leaves a pick pending for review.
+- Local history, win rate, unit profit, ROI for picks with odds, and market-level results.
+- JSON backup export and validated restore.
+- Optional local alerts; no remote push service or reliable background polling.
 
 ## Quality checks
 
@@ -31,16 +23,17 @@ From this directory:
 npm install
 npm run typecheck
 npx expo-doctor
+npx expo export --platform android
 ```
 
-GitHub Actions runs these checks when mobile files change.
+GitHub Actions runs the checks when mobile files change.
 
 ## Android APK
 
-The EAS preview profile creates an installable APK:
+The EAS preview profile produces an installable APK:
 
 ```bash
 EAS_SKIP_AUTO_FINGERPRINT=1 eas build --platform android --profile preview
 ```
 
-After installing the first APK that includes `expo-updates`, compatible JavaScript and asset updates can be delivered over the air on the preview channel. Native dependency or native configuration changes require a new APK.
+The current release configuration is version 1.2.0, Android versionCode 3. Native dependency or configuration changes require a new APK. Compatible JavaScript and asset updates can use EAS Update after the matching preview APK is installed.
