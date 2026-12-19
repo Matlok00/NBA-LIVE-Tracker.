@@ -10,7 +10,7 @@ The Android app is the primary product. Expo / React Native source is in [mobile
 - Live prop tracking: for saved picks with a matching player name and team/opponent, the app polls ESPN game summaries every 10 seconds while the app is active and updates the current stat; completed games are settled automatically when the player appeared. A player with no minutes is marked void.
 - Live pace indicator: simple 48-minute pace projection, displayed as a pace estimate rather than a prediction model.
 - Betclic screenshot import: on-device OCR reads screenshot text and attempts to prefill one detected player prop. The user must verify and correct all fields before adding it; multi-pick extraction is not yet implemented.
-- Local notifications: configurable alerts for 50% of a line, OVER line reached / UNDER line crossed, favourable or adverse pace, and final settlement. Notification preferences are saved locally.
+- Local notifications: configurable alerts for 50% of a line, OVER line reached / UNDER line crossed, favourable or adverse pace, quarter changes, and final settlement. Notification preferences are saved locally.
 - EAS Update: preview channel and runtime version are configured. OTA delivery becomes available after a new APK containing expo-updates is built and installed.
 
 ## Known limitations / next work
