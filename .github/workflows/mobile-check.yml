@@ -22,6 +22,10 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - name: Dependency audit summary
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e 'const a=require("./npm-audit.json"); const v=a.vulnerabilities||{}; console.log(JSON.stringify({summary:a.metadata?.vulnerabilities, packages:Object.entries(v).map(([name,x])=>({name,severity:x.severity,direct:x.isDirect,fixAvailable:x.fixAvailable,via:x.via.map(y=>typeof y==="string"?y:{title:y.title,range:y.range,url:y.url})}))},null,2))'
       - run: npm run typecheck
       - run: npx expo-doctor
       - run: npx expo export --platform android
