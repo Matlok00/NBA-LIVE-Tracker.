@@ -52,7 +52,7 @@ function parseBoxscore(payload:any):Player[]{
  if(!plays.length||!hasStarterData)return result;
  const status=new Map<string,CourtStatus>();
  for(const p of result)status.set(p.id,p.starter?"on_court":"bench");
- const normalizeName=(value:string)=>value.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]/g,"");
+ const normalizeName=(value:string)=>value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
  const findPlayer=(phrase:string)=>{
   const normalized=normalizeName(phrase);
   return result.filter(p=>normalized.includes(normalizeName(p.name))).sort((a,b)=>b.name.length-a.name.length)[0];
@@ -60,17 +60,17 @@ function parseBoxscore(payload:any):Player[]{
  for(const play of plays){
   const description=String(play?.text||play?.description||"");
   if(!description)continue;
-  const text=description.replace(/^substitution\\s*:\\s*/i,"").replace(/[.]+$/,"");
-  const swap=text.match(/^(.+?)\\s+(?:enters|checks in to)\\s+(?:the )?game for\\s+(.+)$/i);
+  const text=description.replace(/^substitution\s*:\s*/i,"").replace(/[.]+$/,"");
+  const swap=text.match(/^(.+?)\s+(?:enters|checks in to)\s+(?:the )?game for\s+(.+)$/i);
   if(swap){
    const entering=findPlayer(swap[1]),leaving=findPlayer(swap[2]);
    if(entering)status.set(entering.id,"on_court");
    if(leaving)status.set(leaving.id,"bench");
    continue;
   }
-  const checksOut=text.match(/^(.+?)\\s+(?:leaves|checks out of)\\s+(?:the )?game$/i);
+  const checksOut=text.match(/^(.+?)\s+(?:leaves|checks out of)\s+(?:the )?game$/i);
   if(checksOut){const leaving=findPlayer(checksOut[1]);if(leaving)status.set(leaving.id,"bench");}
-  const checksIn=text.match(/^(.+?)\\s+checks in(?: to the game)?$/i);
+  const checksIn=text.match(/^(.+?)\s+checks in(?: to the game)?$/i);
   if(checksIn){const entering=findPlayer(checksIn[1]);if(entering)status.set(entering.id,"on_court");}
  }
  return result.map(p=>({...p,courtStatus:status.get(p.id)||"unknown"}));
