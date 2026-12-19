@@ -100,7 +100,7 @@ export default function App(){
    const permission=current.granted?current:await Notifications.requestPermissionsAsync();
    setNotificationPermission(permission.granted?"granted":"denied");
    if(!permission.granted){Alert.alert("Powiadomienia wyłączone","Zezwól aplikacji na powiadomienia w ustawieniach Androida.");return false;}
-   if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("props-alerts",{name:"NBA Player Props",importance:Notifications.AndroidImportance.MAX,sound:"default",vibrationPattern:[0,250,150,250]});
+   if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("default",{name:"NBA Player Props",importance:Notifications.AndroidImportance.MAX,sound:"default",vibrationPattern:[0,250,150,250]});
    return true;
   }catch{Alert.alert("Błąd","Nie udało się włączyć powiadomień.");return false;}
  }
