@@ -193,24 +193,57 @@ export default function App(){
   }));
   const valid=summaries.filter((x):x is {game:Game;players:Player[]}=>x!==null&&x.players.length>0);
   if(!valid.length)return;
-  setPicks(old=>old.map(p=>{
+  const alerts:{title:string;body:string}[]=[];
+  let changed=false;
+  const nextPicks=picksRef.current.map(p=>{
    if(p.status!=="pending")return p;
    for(const entry of valid){
     if(!matches(p,entry.game))continue;
-    const player=entry.players.find((x:Player)=>norm(x.name)===norm(p.player));
-    if(!player)continue;
-    if(entry.game.state==="FINAL"&&!player.played)return {...p,status:"void"};
+    const player=entry.players.find(x=>norm(x.name)===norm(p.player));
+    if(!player){
+     if(entry.game.state==="FINAL")return p;
+     continue;
+    }
+    if(entry.game.state==="FINAL"&&!player.played){
+     changed=true;
+     if(!p.notifiedResult&&notificationSettings.settled)alerts.push({title:"Zakład rozliczony · zwrot",body:p.player+" nie wystąpił w meczu."});
+     return {...p,status:"void",notifiedResult:true};
+    }
     if(!player.played)continue;
     const value=marketValue(player,p.market);
+    const projection=paceProjection(value,player.min);
+    let next={...p,current:value,projection,playerMinutes:player.min};
+    if(notificationSettings.halfLine&&!p.notifiedHalf&&value>=p.line*0.5){
+     next.notifiedHalf=true;
+     alerts.push({title:"Połowa linii osiągnięta",body:p.player+" · "+value+"/"+p.line+" "+p.market+" ("+p.direction+")."});
+    }
+    const lineCondition=p.direction==="OVER"?value>=p.line:value>p.line;
+    if(notificationSettings.lineReached&&!p.notifiedLine&&lineCondition){
+     next.notifiedLine=true;
+     alerts.push({title:p.direction==="OVER"?"Linia osiągnięta":"UNDER zagrożony",body:p.player+" · "+value+"/"+p.line+" "+p.market+" ("+p.direction+")."});
+    }
+    if(notificationSettings.pace&&!p.notifiedPace&&projection!==undefined&&minutesValue(player.min)>=8){
+     const favourable=p.direction==="OVER"?projection>=p.line*1.15:projection<=p.line*0.85;
+     const adverse=p.direction==="OVER"?projection<=p.line*0.85:projection>=p.line*1.15;
+     if(favourable||adverse){
+      next.notifiedPace=true;
+      alerts.push({title:favourable?"Tempo sprzyja typowi":"Uwaga na tempo zawodnika",body:p.player+" · projekcja tempa: "+projection+" przy linii "+p.line+" "+p.market+"."});
+     }
+    }
     if(entry.game.state==="FINAL"){
      const won=p.direction==="OVER"?value>p.line:value<p.line;
      const push=value===p.line;
-     return {...p,current:value,projection:paceProjection(value,player.min),playerMinutes:player.min,status:push?"void":won?"hit":"miss"};
+     const status=push?"void":won?"hit":"miss";
+     if(!next.notifiedResult&&notificationSettings.settled)alerts.push({title:status==="hit"?"Zakład wygrany":status==="miss"?"Zakład przegrany":"Zakład zwrócony",body:p.player+" · wynik końcowy "+value+" "+p.market+" przy linii "+p.line+"."});
+     next.status=status;next.notifiedResult=true;
     }
-    return {...p,current:value,projection:paceProjection(value,player.min),playerMinutes:player.min};
+    if(JSON.stringify(next)!==JSON.stringify(p))changed=true;
+    return next;
    }
    return p;
-  }));
+  });
+  if(changed){picksRef.current=nextPicks;setPicks(nextPicks);}
+  for(const alert of alerts)await sendLocalNotification(alert.title,alert.body);
  }
  useEffect(()=>{
   if(!picks.some(p=>p.status==="pending")||!games.some(g=>g.state==="LIVE"))return;
