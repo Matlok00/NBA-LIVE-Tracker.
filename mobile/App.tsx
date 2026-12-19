@@ -73,6 +73,7 @@ export default function App(){
  const [player,setPlayer]=useState("");const [team,setTeam]=useState("");const [opponent,setOpponent]=useState("");
  const [market,setMarket]=useState<Market>("PTS");const [direction,setDirection]=useState<Direction>("OVER");
  const [line,setLine]=useState("");const [odds,setOdds]=useState("");
+ const [ocrText,setOcrText]=useState("");const [ocrLoading,setOcrLoading]=useState(false);
  const [currentId,setCurrentId]=useState<string|null>(null);const [currentValue,setCurrentValue]=useState("");
  async function importScreenshot(){
   try{
