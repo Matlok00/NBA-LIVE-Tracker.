@@ -51,7 +51,11 @@ function parseBoxscore(payload:any):Player[]{
  const hasStarterData=result.some(p=>typeof p.starter==="boolean");
  if(!plays.length||!hasStarterData)return result;
  const status=new Map<string,CourtStatus>();
- for(const p of result)status.set(p.id,p.starter?"on_court":"bench");
+ // Starter status is authoritative only when ESPN explicitly provides it.
+ // Missing starter metadata must remain unknown, never be guessed as bench.
+ for(const p of result){
+  if(typeof p.starter==="boolean")status.set(p.id,p.starter?"on_court":"bench");
+ }
  const normalizeName=(value:string)=>value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
  const findPlayer=(phrase:string)=>{
   const normalized=normalizeName(phrase);
@@ -89,7 +93,7 @@ function mapScoreboard(payload:any):Game[]{
   const start=event.date||competition?.date;
   const startLabel=start?new Date(start).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"}):"—";
   const periodNumber=status.period||0;
-  const periodLabel=state==="LIVE"?(periodNumber+" . KWARTA") :state==="FINAL"?"KONIEC":"START MECZU";
+  const periodLabel=state==="LIVE"?(periodNumber+". KWARTA") :state==="FINAL"?"KONIEC":"START MECZU";
   return {id:String(event.id),away:away?.team?.displayName||away?.team?.name||"Nieznana drużyna",home:home?.team?.displayName||home?.team?.name||"Nieznana drużyna",awayAbbr:away?.team?.abbreviation||"",homeAbbr:home?.team?.abbreviation||"",awayScore:away?.score??"—",homeScore:home?.score??"—",state,clock:state==="LIVE"?(status.displayClock||"—"):state==="FINAL"?"":startLabel,period:periodLabel,players:[]} as Game;
  });
 }
@@ -233,7 +237,13 @@ export default function App(){
   finally{boxscoreRequestsInFlight.current.delete(game.id);setBoxLoading(false);}
  }
  useEffect(()=>{loadGames();},[]);
- useEffect(()=>{const hasLive=games.some(g=>g.state==="LIVE");const timer=setInterval(loadGames,hasLive?5000:60000);return ()=>clearInterval(timer);},[games.some(g=>g.state==="LIVE")]);
+ useEffect(()=>{
+  const poll=()=>{if(AppState.currentState==="active")loadGames();};
+  const hasLive=games.some(g=>g.state==="LIVE");
+  const timer=setInterval(poll,hasLive?5000:60000);
+  const subscription=AppState.addEventListener("change",state=>{if(state==="active")loadGames();});
+  return ()=>{clearInterval(timer);subscription.remove();};
+ },[games.some(g=>g.state==="LIVE")]);
  async function refreshTrackedPicks(){
   if(trackedPollInFlight.current)return;
   trackedPollInFlight.current=true;
