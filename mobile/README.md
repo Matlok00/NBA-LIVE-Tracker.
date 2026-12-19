@@ -1,27 +1,44 @@
 # NBA LIVE Tracker — Android
 
-Mobile app built with Expo / React Native.
+Mobile application built with Expo / React Native. The source of truth is the code in this directory.
 
-## Current MVP
-- Add NBA player-prop selections (PTS, REB, AST, PRA, PR, PA, 3PM, FGA, STL, BLK).
-- Track manual current statistics and settle picks as won, lost, or void.
-- Persist picks locally with AsyncStorage.
-- Dark purple mobile UI.
+## Current implementation
 
-**Important:** live sports data and Betclic OCR are not connected yet. The app does not fabricate live scores.
+- ESPN NBA scoreboard with game status, score, quarter and clock.
+- Automatic scoreboard refresh: every 5 seconds while at least one game is live; every 60 seconds otherwise.
+- ESPN game summary with player minutes, points, rebounds, assists, steals, blocks, turnovers, fouls and shooting splits.
+- Selected live-game box score refreshes every 10 seconds.
+- Player-prop tracker with local persistence through AsyncStorage.
+- Automatic tracking for picks with player name, team and opponent matched to the correct game; active picks refresh every 10 seconds while the Bets tab is open.
+- Automatic settlement after a game is final; players who did not appear are marked void.
+- 48-minute pace extrapolation is shown as a pace estimate, not a predictive model.
+- Betclic screenshot OCR runs on-device and attempts to prefill one selection. The user must verify every field; multi-selection parsing is not implemented.
 
-## Local development
+## Data limitations
+
+- Scoreboard and box score use ESPN public endpoints. ESPN may delay or change its response structure; no data freshness guarantee is provided.
+- A player statistic can update only after ESPN publishes the relevant box-score update.
+- Picks are stored locally on this device. Cloud sync, multi-device accounts, push notifications, historical analytics and advanced player profiles are not implemented.
+- OCR is heuristic and may misread text, odds, market or line.
+
+## Quality checks
+
+From this directory:
+
 ```bash
-cd mobile
 npm install
-npx expo start
+npm run typecheck
+npx expo-doctor
 ```
 
-## Build an Android APK
-1. Install EAS CLI: `npm install -g eas-cli`
-2. Log in: `eas login`
-3. In `app.json`, replace the empty `extra.eas.projectId` after running `eas build:configure`.
-4. Run: `eas build --platform android --profile preview`
-5. Download the APK from the EAS build page and install it on Android.
+GitHub Actions runs these checks when mobile files change.
 
-The current data store is local to the device. Cloud sync (Supabase) is a later step and requires project credentials.
+## Android APK
+
+The EAS preview profile creates an installable APK:
+
+```bash
+EAS_SKIP_AUTO_FINGERPRINT=1 eas build --platform android --profile preview
+```
+
+After installing the first APK that includes `expo-updates`, compatible JavaScript and asset updates can be delivered over the air on the preview channel. Native dependency or native configuration changes require a new APK.
