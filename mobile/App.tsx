@@ -3,7 +3,7 @@ import { Alert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView,
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 import * as Notifications from "expo-notifications";
-import { recognizeText } from "expo-ocr-kit";
+import { recognizeScreenshot } from "./ocr";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type Tab = "games" | "builder" | "bets" | "settings";
@@ -154,7 +154,7 @@ export default function App(){
    const picked=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:0.9,allowsEditing:false});
    if(picked.canceled||!picked.assets?.[0]?.uri)return;
    setOcrLoading(true);setOcrCandidates([]);
-   const result=await recognizeText(picked.assets[0].uri);
+   const result=await recognizeScreenshot(picked.assets[0].uri);
    const raw=(result.text||"").trim();setOcrText(raw);
    const lines=raw.split(/\r?\n/).map(x=>x.replace(/\s+/g," ").trim()).filter(Boolean);
    const marketWords:[RegExp,Market][]=[
