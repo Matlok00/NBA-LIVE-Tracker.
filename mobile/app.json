@@ -21,7 +21,7 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "static",
+      "output": "single",
       "name": "NBA LIVE Tracker",
       "shortName": "NBA Tracker",
       "themeColor": "#100819",
