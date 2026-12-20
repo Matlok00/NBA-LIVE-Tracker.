@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert as NativeAlert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 import * as Notifications from "expo-notifications";
@@ -18,6 +18,17 @@ type Player = {id:string;name:string;team:string;min:string;pts:number;reb:numbe
 type OCRCandidate = {id:string;player:string;market:Market;direction:Direction;line:number;odds?:number;raw:string};
 type Game = {id:string;away:string;home:string;awayAbbr:string;homeAbbr:string;awayScore:string;homeScore:string;state:string;clock:string;period:string;players:Player[]};
 const KEY="nba-live-tracker-picks-v1";
+type WebAlertButton = {text:string;style?:string;onPress?:()=>void};
+function showAlert(title:string,message?:string,buttons?:WebAlertButton[]){
+ if(Platform.OS==="web"){
+  if(buttons&&buttons.length>1){
+   const action=buttons.find(button=>button.style==="destructive")||buttons[buttons.length-1];
+   if(window.confirm(title+(message?"\n\n"+message:"")))action.onPress?.();
+  }else window.alert(title+(message?"\n\n"+message:""));
+  return;
+ }
+ NativeAlert.alert(title,message,buttons as any);
+}
 const PURPLE="#B56CFF";
 const SCOREBOARD_URL="https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard";
 function statNumber(value:any):number{const n=Number(String(value??"0").replace(/[^0-9.-]/g,""));return Number.isFinite(n)?n:0;}
@@ -128,17 +139,28 @@ export default function App(){
  const [backupText,setBackupText]=useState("");const [backupBusy,setBackupBusy]=useState(false);
  async function sendLocalNotification(title:string,body:string){
   if(!notificationSettingsRef.current.enabled)return;
-  try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,data:{source:"nba-live-tracker"}},trigger:null});}catch{}
+  try{
+   if(Platform.OS==="web"){
+    if("Notification" in window&&Notification.permission==="granted")new Notification(title,{body});
+   }else await Notifications.scheduleNotificationAsync({content:{title,body,sound:true,data:{source:"nba-live-tracker"}},trigger:null});
+  }catch{}
  }
  async function enableNotifications(){
   try{
+   if(Platform.OS==="web"){
+    if(!("Notification" in window)){setNotificationPermission("denied");showAlert("Brak obsługi","Ta przeglądarka nie obsługuje powiadomień.");return false;}
+    const permission=Notification.permission==="granted"? "granted":await Notification.requestPermission();
+    setNotificationPermission(permission);
+    if(permission!=="granted"){showAlert("Powiadomienia wyłączone","Zezwól tej stronie na powiadomienia w ustawieniach przeglądarki.");return false;}
+    return true;
+   }
    const current=await Notifications.getPermissionsAsync();
    const permission=current.granted?current:await Notifications.requestPermissionsAsync();
    setNotificationPermission(permission.granted?"granted":"denied");
-   if(!permission.granted){Alert.alert("Powiadomienia wyłączone","Zezwól aplikacji na powiadomienia w ustawieniach Androida.");return false;}
+   if(!permission.granted){showAlert("Powiadomienia wyłączone","Zezwól aplikacji na powiadomienia w ustawieniach Androida.");return false;}
    if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("default",{name:"NBA Player Props",importance:Notifications.AndroidImportance.MAX,sound:"default",vibrationPattern:[0,250,150,250]});
    return true;
-  }catch{Alert.alert("Błąd","Nie udało się włączyć powiadomień.");return false;}
+  }catch{showAlert("Błąd","Nie udało się włączyć powiadomień.");return false;}
  }
  async function toggleNotificationSetting(key:keyof NotificationSettings){
   const next=!notificationSettings[key];
@@ -191,14 +213,14 @@ export default function App(){
    if(parsed.length===1){
     const x=parsed[0];setPlayer(x.player);setMarket(x.market);setDirection(x.direction);setLine(String(x.line));setOdds(x.odds?String(x.odds):"");
    }
-   Alert.alert("OCR zakończony",parsed.length?("Wykryto "+parsed.length+" możliwych typów. Wybierz każdy osobno, sprawdź dane i dodaj ręcznie."):"Odczytano tekst, ale nie znaleziono kompletnych typów. Uzupełnij formularz ręcznie.");
-  }catch(error:any){Alert.alert("Błąd OCR",error?.message||"Nie udało się odczytać screenshotu.");}
+   showAlert("OCR zakończony",parsed.length?("Wykryto "+parsed.length+" możliwych typów. Wybierz każdy osobno, sprawdź dane i dodaj ręcznie."):"Odczytano tekst, ale nie znaleziono kompletnych typów. Uzupełnij formularz ręcznie.");
+  }catch(error:any){showAlert("Błąd OCR",error?.message||"Nie udało się odczytać screenshotu.");}
   finally{setOcrLoading(false);}
  }
  function loadOCRCandidate(candidate:OCRCandidate){
   setPlayer(candidate.player);setMarket(candidate.market);setDirection(candidate.direction);
   setLine(String(candidate.line));setOdds(candidate.odds?String(candidate.odds):"");
-  Alert.alert("Typ wczytany","Sprawdź zawodnika, rynek, kierunek, linię i kurs. Następnie dodaj zakład.");
+  showAlert("Typ wczytany","Sprawdź zawodnika, rynek, kierunek, linię i kurs. Następnie dodaj zakład.");
  }
  async function loadGames(){
   if(scoreboardRequestInFlight.current)return;
@@ -339,9 +361,10 @@ export default function App(){
 
  useEffect(()=>{if(selected&&selected.state==="LIVE"){const timer=setInterval(()=>loadBoxscore(selected),10000);return ()=>clearInterval(timer);}},[selected?.id,selected?.state]);
  useEffect(()=>{Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});},[]);
- useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(NOTIFICATION_KEY);if(raw){const parsed=JSON.parse(raw);setNotificationSettings({...DEFAULT_NOTIFICATIONS,...parsed});}const permission=await Notifications.getPermissionsAsync();setNotificationPermission(permission.granted?"granted":"denied");}catch{} })();},[]);
- useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);setPicks(parsed.map((p:any)=>({...p,direction:p.direction||"OVER"})));}}catch{Alert.alert("Błąd","Nie udało się odczytać zapisanych kuponów.");}finally{setLoaded(true);}})();},[]);
- useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify(picks)).catch(()=>Alert.alert("Błąd","Nie udało się zapisać danych."));},[picks,loaded]);
+ useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(NOTIFICATION_KEY);if(raw){const parsed=JSON.parse(raw);setNotificationSettings({...DEFAULT_NOTIFICATIONS,...parsed});}if(Platform.OS==="web"&&"Notification" in window)setNotificationPermission(Notification.permission);
+    else if(Platform.OS!=="web"){const permission=await Notifications.getPermissionsAsync();setNotificationPermission(permission.granted?"granted":"denied");}}catch{} })();},[]);
+ useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);setPicks(parsed.map((p:any)=>({...p,direction:p.direction||"OVER"})));}}catch{showAlert("Błąd","Nie udało się odczytać zapisanych kuponów.");}finally{setLoaded(true);}})();},[]);
+ useEffect(()=>{if(loaded)AsyncStorage.setItem(KEY,JSON.stringify(picks)).catch(()=>showAlert("Błąd","Nie udało się zapisać danych."));},[picks,loaded]);
  const active=picks.filter(p=>p.status==="pending");
  const history=picks.filter(p=>p.status!=="pending");
  const settledPicks=history.filter(p=>p.status==="hit"||p.status==="miss");
@@ -356,12 +379,16 @@ export default function App(){
   return !!value&&typeof value==="object"&&typeof value.id==="string"&&typeof value.player==="string"&&typeof value.team==="string"&&typeof value.opponent==="string"&&MARKETS.includes(value.market)&&(["OVER","UNDER"] as string[]).includes(value.direction)&&typeof value.line==="number"&&Number.isFinite(value.line)&&value.line>0&&(["pending","hit","miss","void"] as string[]).includes(value.status)&&typeof value.createdAt==="number"&&Number.isFinite(value.createdAt)&&(value.odds===undefined||(typeof value.odds==="number"&&Number.isFinite(value.odds)&&value.odds>1));
  }
  async function exportBackup(){
-  if(!loaded){Alert.alert("Dane niegotowe","Poczekaj, aż aplikacja wczyta zapisane zakłady.");return;}
+  if(!loaded){showAlert("Dane niegotowe","Poczekaj, aż aplikacja wczyta zapisane zakłady.");return;}
   setBackupBusy(true);
   try{
    const payload={app:"NBA LIVE Tracker",schemaVersion:1,exportedAt:new Date().toISOString(),picks};
-   await Share.share({title:"Kopia zapasowa NBA LIVE Tracker",message:JSON.stringify(payload,null,2)});
-  }catch(error:any){Alert.alert("Eksport nieudany",error?.message||"Nie udało się przygotować kopii zapasowej.");}
+   const backup=JSON.stringify(payload,null,2);
+   if(Platform.OS==="web"){
+    await navigator.clipboard.writeText(backup);
+    showAlert("Kopia skopiowana","JSON kopii zapasowej skopiowano do schowka.");
+   }else await Share.share({title:"Kopia zapasowa NBA LIVE Tracker",message:backup});
+  }catch(error:any){showAlert("Eksport nieudany",error?.message||"Nie udało się przygotować kopii zapasowej.");}
   finally{setBackupBusy(false);}
  }
  function importBackup(){
@@ -373,26 +400,26 @@ export default function App(){
    const unique=new Map<string,Pick>();
    for(const p of payload.picks)unique.set(p.id,p);
    const restored=[...unique.values()];
-   Alert.alert("Przywrócić kopię zapasową?", "Znaleziono "+restored.length+" zakładów. Obecna historia zostanie zastąpiona.",[
+   showAlert("Przywrócić kopię zapasową?", "Znaleziono "+restored.length+" zakładów. Obecna historia zostanie zastąpiona.",[
     {text:"Anuluj",style:"cancel"},
-    {text:"Przywróć",style:"destructive",onPress:()=>{picksRef.current=restored;setPicks(restored);setBackupText("");Alert.alert("Gotowe","Przywrócono "+restored.length+" zakładów.");}}
+    {text:"Przywróć",style:"destructive",onPress:()=>{picksRef.current=restored;setPicks(restored);setBackupText("");showAlert("Gotowe","Przywrócono "+restored.length+" zakładów.");}}
    ]);
-  }catch(error:any){Alert.alert("Nieprawidłowa kopia",error?.message||"Wklej poprawny JSON kopii zapasowej.");}
+  }catch(error:any){showAlert("Nieprawidłowa kopia",error?.message||"Wklej poprawny JSON kopii zapasowej.");}
  }
  function addPick(){
   const n=Number(line.replace(",","."));const o=odds.trim()?Number(odds.replace(",",".")):undefined;
-  if(!player.trim()||!team.trim()||!opponent.trim()||team.trim().toLowerCase()===opponent.trim().toLowerCase()||!line.trim()||!Number.isFinite(n)||n<=0||(odds.trim()&&(!Number.isFinite(o)||!o||o<=1))){Alert.alert("Nieprawidłowe dane","Wpisz zawodnika, drużynę, rywala oraz poprawną linię i kurs. Drużyna i rywal muszą być różni.");return;}
+  if(!player.trim()||!team.trim()||!opponent.trim()||team.trim().toLowerCase()===opponent.trim().toLowerCase()||!line.trim()||!Number.isFinite(n)||n<=0||(odds.trim()&&(!Number.isFinite(o)||!o||o<=1))){showAlert("Nieprawidłowe dane","Wpisz zawodnika, drużynę, rywala oraz poprawną linię i kurs. Drużyna i rywal muszą być różni.");return;}
   setPicks(old=>[{id:String(Date.now()),player:player.trim(),team:team.trim(),opponent:opponent.trim(),market,direction,line:n,odds:o,status:"pending",createdAt:Date.now()},...old]);
   setPlayer("");setTeam("");setOpponent("");setLine("");setOdds("");setTab("bets");
  }
  function updateCurrent(p:Pick){
   const n=Number(currentValue.replace(",","."));
-  if(!currentValue.trim()||!Number.isFinite(n)||n<0){Alert.alert("Błędna wartość","Wpisz aktualną statystykę.");return;}
+  if(!currentValue.trim()||!Number.isFinite(n)||n<0){showAlert("Błędna wartość","Wpisz aktualną statystykę.");return;}
   setPicks(old=>old.map(x=>x.id===p.id?{...x,current:n,status:"pending"}:x));setCurrentId(null);setCurrentValue("");
  }
  function settle(p:Pick,status:Pick["status"]){setPicks(old=>old.map(x=>x.id===p.id?{...x,status}:x));}
  function deletePick(p:Pick){
-  Alert.alert("Usunąć zakład?",p.player+" · "+p.direction+" "+p.line+" "+p.market,[
+  showAlert("Usunąć zakład?",p.player+" · "+p.direction+" "+p.line+" "+p.market,[
    {text:"Anuluj",style:"cancel"},
    {text:"Usuń",style:"destructive",onPress:()=>setPicks(old=>old.filter(x=>x.id!==p.id))}
   ]);
@@ -407,7 +434,7 @@ export default function App(){
  </ScrollView>:<ScrollView contentContainerStyle={s.content}>
  {tab==="games"&&<><View style={s.sectionRow}><Text style={s.sectionTitle}>MECZE NBA</Text><Pressable onPress={loadGames}><Text style={s.live}>↻ ODŚWIEŻ</Text></Pressable></View><Text style={s.note}>DANE ESPN · AUTOAKTUALIZACJA: LIVE 5 SEK. / POZA LIVE 60 SEK. {lastUpdated?"· OSTATNIO: "+lastUpdated:""}</Text>{loadingGames&&games.length===0?<View style={s.panel}><Text style={s.note}>Pobieranie terminarza i wyników NBA…</Text></View>:null}{gamesError&&games.length===0?<View style={s.panel}><Text style={s.note}>Nie udało się pobrać meczów: {gamesError}</Text><Pressable onPress={loadGames} style={s.smallButton}><Text style={s.primaryText}>SPRÓBUJ PONOWNIE</Text></Pressable></View>:null}{!loadingGames&&games.length===0&&!gamesError?<View style={s.panel}><Text style={s.note}>Brak spotkań w aktualnym zestawieniu ESPN.</Text></View>:null}{games.map(g=><Pressable key={g.id} onPress={()=>{setSelected(g);loadBoxscore(g);}} style={s.gameCard}><View style={s.gameTop}><Text style={s.muted}>{g.state==="LIVE"?"● MECZ NA ŻYWO":g.state==="FINAL"?"MECZ ZAKOŃCZONY":"NADCHODZĄCY"}</Text><Text style={g.state==="LIVE"?s.live:s.muted}>{g.state==="LIVE"?g.period+" · "+g.clock:g.state==="FINAL"?"KONIEC":g.clock}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.away}</Text><Text style={s.gameScore}>{g.awayScore}</Text></View><View style={s.gameTeam}><Text style={s.gameName}>{g.home}</Text><Text style={s.gameScore}>{g.homeScore}</Text></View><Text style={s.tap}>DOTKNIJ, ABY ZOBACZYĆ MECZ  ›</Text></Pressable>)}</>}
  {tab==="builder"&&<><Text style={s.sectionTitle}>TWORZENIE KUPONU</Text><View style={s.panel}><Text style={s.note}>IMPORT SCREENSHOTU BETCLIC · OCR LOKALNIE NA TELEFONIE</Text><Pressable style={s.upload} onPress={importScreenshot}><Text style={s.uploadIcon}>▧</Text><Text style={s.uploadTitle}>{ocrLoading?"ODCZYTYWANIE...":"WYBIERZ SCREENSHOT BETCLIC"}</Text><Text style={s.note}>Po odczycie sprawdź każde pole przed zapisaniem zakładu</Text></Pressable>{ocrText!==""&&<><Text style={s.fieldLabel}>ODCZYTANY TEKST – DO WERYFIKACJI</Text><TextInput value={ocrText} onChangeText={setOcrText} multiline style={[s.input,{minHeight:90,textAlignVertical:"top"}]} placeholderTextColor="#79698A"/></>}{ocrCandidates.length>0&&<><Text style={s.fieldLabel}>WYKRYTE TYPY · {ocrCandidates.length}</Text>{ocrCandidates.map((candidate,index)=><Pressable key={candidate.id} onPress={()=>loadOCRCandidate(candidate)} style={[s.historyRow,{borderWidth:1,borderColor:"#513366"}]}><View style={{flex:1,paddingRight:8}}><Text style={s.gameName}>{index+1}. {candidate.player}</Text><Text style={s.note}>{candidate.direction} {candidate.line} {candidate.market}{candidate.odds?" · @"+candidate.odds:""} · DO WERYFIKACJI</Text></View><Text style={s.live}>WCZYTAJ ›</Text></Pressable>)}</>}<Text style={s.fieldLabel}>ZAWODNIK</Text><TextInput value={player} onChangeText={setPlayer} placeholder="np. Shai Gilgeous-Alexander" placeholderTextColor="#79698A" style={s.input}/><View style={s.twoCol}><View style={{flex:1}}><Text style={s.fieldLabel}>DRUŻYNA</Text><TextInput value={team} onChangeText={setTeam} placeholder="OKC" placeholderTextColor="#79698A" style={s.input}/></View><View style={{flex:1}}><Text style={s.fieldLabel}>RYWAL</Text><TextInput value={opponent} onChangeText={setOpponent} placeholder="CHA" placeholderTextColor="#79698A" style={s.input}/></View></View><Text style={s.fieldLabel}>SZYBKI WYBÓR MECZU I DRUŻYNY</Text>{games.filter(g=>g.state!=="FINAL").map(g=><View key={g.id} style={{marginBottom:8}}><Text style={s.note}>{g.away} vs {g.home}</Text><View style={s.twoCol}><Pressable onPress={()=>{setTeam(g.awayAbbr);setOpponent(g.homeAbbr);}} style={[s.direction,team===g.awayAbbr&&opponent===g.homeAbbr&&s.chipOn]}><Text style={s.chipText}>{g.awayAbbr} · GOŚCIE</Text></Pressable><Pressable onPress={()=>{setTeam(g.homeAbbr);setOpponent(g.awayAbbr);}} style={[s.direction,team===g.homeAbbr&&opponent===g.awayAbbr&&s.chipOn]}><Text style={s.chipText}>{g.homeAbbr} · GOSPODARZE</Text></Pressable></View></View>)}<Text style={s.fieldLabel}>RYNEK</Text><View style={s.chips}>{MARKETS.map(m=><Pressable key={m} onPress={()=>setMarket(m)} style={[s.chip,market===m&&s.chipOn]}><Text style={s.chipText}>{m}</Text></Pressable>)}</View><Text style={s.fieldLabel}>KIERUNEK</Text><View style={s.twoCol}><Pressable onPress={()=>setDirection("OVER")} style={[s.direction,direction==="OVER"&&s.chipOn]}><Text style={s.chipText}>OVER</Text></Pressable><Pressable onPress={()=>setDirection("UNDER")} style={[s.direction,direction==="UNDER"&&s.chipOn]}><Text style={s.chipText}>UNDER</Text></Pressable></View><View style={s.twoCol}><View style={{flex:1}}><Text style={s.fieldLabel}>LINIA</Text><TextInput value={line} onChangeText={setLine} keyboardType="decimal-pad" placeholder="29.5" placeholderTextColor="#79698A" style={s.input}/></View><View style={{flex:1}}><Text style={s.fieldLabel}>KURS</Text><TextInput value={odds} onChangeText={setOdds} keyboardType="decimal-pad" placeholder="1.85" placeholderTextColor="#79698A" style={s.input}/></View></View><Pressable onPress={addPick} style={s.primary}><Text style={s.primaryText}>＋ DODAJ ZAKŁAD</Text></Pressable></View></>}
- {tab==="settings"&&<><Text style={s.sectionTitle}>KOPIA ZAPASOWA DANYCH</Text><View style={s.panel}><Text style={s.note}>Eksportuj zakłady i historię do tekstowej kopii JSON. Przywracanie zastępuje obecną listę zakładów, dlatego przed importem sprawdź zawartość kopii.</Text><Pressable onPress={exportBackup} disabled={backupBusy||!loaded} style={s.smallButton}><Text style={s.primaryText}>{backupBusy?"PRZYGOTOWYWANIE...":"EKSPORTUJ KOPIĘ ZAPASOWĄ"}</Text></Pressable><Text style={s.fieldLabel}>PRZYWRACANIE · WKLEJ TREŚĆ KOPII JSON</Text><TextInput value={backupText} onChangeText={setBackupText} multiline autoCapitalize="none" style={[s.input,{minHeight:110,textAlignVertical:"top"}]} placeholder="Wklej tutaj zawartość kopii zapasowej..." placeholderTextColor="#79698A"/><Pressable onPress={importBackup} disabled={!backupText.trim()} style={[s.smallButton,!backupText.trim()&&{opacity:0.45}]}><Text style={s.primaryText}>SPRAWDŹ I PRZYWRÓĆ KOPIĘ</Text></Pressable></View><Text style={s.sectionTitle}>USTAWIENIA POWIADOMIEŃ</Text><View style={s.panel}><Text style={s.note}>Wybierz, o jakich momentach Twoich zakładów aplikacja ma Cię informować. Każde zdarzenie wysyła maksymalnie jedno powiadomienie na typ.</Text>{([{key:"enabled",label:"Powiadomienia",description:"Główny przełącznik wszystkich alertów."},{key:"halfLine",label:"50% linii",description:"Gdy zawodnik osiągnie połowę wymaganej statystyki."},{key:"lineReached",label:"Linia osiągnięta / UNDER zagrożony",description:"OVER: linia zaliczona. UNDER: zawodnik przekroczył linię."},{key:"settled",label:"Rozliczenie zakładu",description:"Informacja o wygranej, przegranej lub zwrocie po meczu."},{key:"pace",label:"Alert tempa",description:"Gdy tempo statystyk wyraźnie sprzyja typowi albo mu zagraża."},{key:"quarterEnd",label:"Zmiana kwarty",description:"Krótkie podsumowanie statystyk zawodnika przy rozpoczęciu kolejnej kwarty."}] as const).map(item=><Pressable key={item.key} onPress={()=>toggleNotificationSetting(item.key)} style={s.settingRow}><View style={{flex:1,paddingRight:12}}><Text style={s.gameName}>{item.label}</Text><Text style={s.note}>{item.description}</Text></View><View style={[s.toggle,notificationSettings[item.key]&&s.toggleOn]}><View style={[s.toggleDot,notificationSettings[item.key]&&s.toggleDotOn]}/></View></Pressable>)}<Text style={s.note}>Uprawnienia Androida: {notificationPermission==="granted"?"dozwolone":notificationPermission==="denied"?"zablokowane":"nieustalone"}.</Text><Pressable onPress={()=>notificationSettings.enabled?sendLocalNotification("NBA LIVE Tracker","Powiadomienia działają poprawnie."):Alert.alert("Powiadomienia wyłączone","Najpierw włącz główny przełącznik powiadomień.")} style={s.smallButton}><Text style={s.primaryText}>WYŚLIJ POWIADOMIENIE TESTOWE</Text></Pressable></View><View style={s.panel}><Text style={s.sectionTitle}>WAŻNE O DZIAŁANIU LIVE</Text><Text style={s.note}>Alerty statystyczne działają, gdy aplikacja jest otwarta i ma dostęp do aktualizacji ESPN. Po zamknięciu aplikacji lub zatrzymaniu jej przez Androida nie ma gwarancji powiadomień w tle. Do niezawodnych alertów przy zamkniętej aplikacji potrzebny będzie później serwer i zdalne powiadomienia push.</Text></View></>}
+ {tab==="settings"&&<><Text style={s.sectionTitle}>KOPIA ZAPASOWA DANYCH</Text><View style={s.panel}><Text style={s.note}>Eksportuj zakłady i historię do tekstowej kopii JSON. Przywracanie zastępuje obecną listę zakładów, dlatego przed importem sprawdź zawartość kopii.</Text><Pressable onPress={exportBackup} disabled={backupBusy||!loaded} style={s.smallButton}><Text style={s.primaryText}>{backupBusy?"PRZYGOTOWYWANIE...":"EKSPORTUJ KOPIĘ ZAPASOWĄ"}</Text></Pressable><Text style={s.fieldLabel}>PRZYWRACANIE · WKLEJ TREŚĆ KOPII JSON</Text><TextInput value={backupText} onChangeText={setBackupText} multiline autoCapitalize="none" style={[s.input,{minHeight:110,textAlignVertical:"top"}]} placeholder="Wklej tutaj zawartość kopii zapasowej..." placeholderTextColor="#79698A"/><Pressable onPress={importBackup} disabled={!backupText.trim()} style={[s.smallButton,!backupText.trim()&&{opacity:0.45}]}><Text style={s.primaryText}>SPRAWDŹ I PRZYWRÓĆ KOPIĘ</Text></Pressable></View><Text style={s.sectionTitle}>USTAWIENIA POWIADOMIEŃ</Text><View style={s.panel}><Text style={s.note}>Wybierz, o jakich momentach Twoich zakładów aplikacja ma Cię informować. Każde zdarzenie wysyła maksymalnie jedno powiadomienie na typ.</Text>{([{key:"enabled",label:"Powiadomienia",description:"Główny przełącznik wszystkich alertów."},{key:"halfLine",label:"50% linii",description:"Gdy zawodnik osiągnie połowę wymaganej statystyki."},{key:"lineReached",label:"Linia osiągnięta / UNDER zagrożony",description:"OVER: linia zaliczona. UNDER: zawodnik przekroczył linię."},{key:"settled",label:"Rozliczenie zakładu",description:"Informacja o wygranej, przegranej lub zwrocie po meczu."},{key:"pace",label:"Alert tempa",description:"Gdy tempo statystyk wyraźnie sprzyja typowi albo mu zagraża."},{key:"quarterEnd",label:"Zmiana kwarty",description:"Krótkie podsumowanie statystyk zawodnika przy rozpoczęciu kolejnej kwarty."}] as const).map(item=><Pressable key={item.key} onPress={()=>toggleNotificationSetting(item.key)} style={s.settingRow}><View style={{flex:1,paddingRight:12}}><Text style={s.gameName}>{item.label}</Text><Text style={s.note}>{item.description}</Text></View><View style={[s.toggle,notificationSettings[item.key]&&s.toggleOn]}><View style={[s.toggleDot,notificationSettings[item.key]&&s.toggleDotOn]}/></View></Pressable>)}<Text style={s.note}>Uprawnienia Androida: {notificationPermission==="granted"?"dozwolone":notificationPermission==="denied"?"zablokowane":"nieustalone"}.</Text><Pressable onPress={()=>notificationSettings.enabled?sendLocalNotification("NBA LIVE Tracker","Powiadomienia działają poprawnie."):showAlert("Powiadomienia wyłączone","Najpierw włącz główny przełącznik powiadomień.")} style={s.smallButton}><Text style={s.primaryText}>WYŚLIJ POWIADOMIENIE TESTOWE</Text></Pressable></View><View style={s.panel}><Text style={s.sectionTitle}>WAŻNE O DZIAŁANIU LIVE</Text><Text style={s.note}>Alerty statystyczne działają, gdy aplikacja jest otwarta i ma dostęp do aktualizacji ESPN. Po zamknięciu aplikacji lub zatrzymaniu jej przez Androida nie ma gwarancji powiadomień w tle. Do niezawodnych alertów przy zamkniętej aplikacji potrzebny będzie później serwer i zdalne powiadomienia push.</Text></View></>}
  {tab==="bets"&&<><View style={s.sectionRow}><Text style={s.sectionTitle}>TWOJE ZAKŁADY</Text><Text style={s.muted}>{active.length} AKTYWNE</Text></View>
  {history.length>0&&<View style={s.panel}><Text style={s.sectionTitle}>ANALITYKA WYNIKÓW</Text><View style={s.analyticsGrid}><View style={s.analyticsTile}><Text style={s.analyticsValue}>{settledPicks.length}</Text><Text style={s.analyticsLabel}>ROZLICZONE</Text></View><View style={s.analyticsTile}><Text style={s.analyticsValue}>{wins}–{losses}</Text><Text style={s.analyticsLabel}>W/L</Text></View><View style={s.analyticsTile}><Text style={s.analyticsValue}>{winRate==null?"—":winRate.toFixed(1)+"%"}</Text><Text style={s.analyticsLabel}>WIN RATE</Text></View><View style={s.analyticsTile}><Text style={[s.analyticsValue,{color:roi==null?"#DCCFE8":roi>=0?"#49D9A2":"#FF7777"}]}>{roi==null?"—":(roi>0?"+":"")+roi.toFixed(1)+"%"}</Text><Text style={s.analyticsLabel}>ROI · 1 J. STAWKI</Text></View><View style={s.analyticsTile}><Text style={[s.analyticsValue,{color:unitProfit>=0?"#49D9A2":"#FF7777"}]}>{gradedWithOdds.length?(unitProfit>0?"+":"")+unitProfit.toFixed(2):"—"}</Text><Text style={s.analyticsLabel}>ZYSK W JEDNOSTKACH</Text></View></View><Text style={s.note}>ROI liczone tylko dla rozliczonych typów z zapisanym kursem, przy założeniu stawki 1 jednostki na typ. Zwroty są wyłączone. Win rate nie uwzględnia zwrotów.</Text>{marketStats.length>0&&<><Text style={s.fieldLabel}>WYNIKI WEDŁUG RYNKU</Text>{marketStats.map(x=><View key={x.market} style={s.marketStatRow}><Text style={s.gameName}>{x.market}</Text><Text style={s.muted}>{x.w} W · {x.l} L · {x.w+x.l} typów{x.roi==null?"":" · ROI "+(x.roi>0?"+":"")+x.roi.toFixed(1)+"%"}</Text></View>)}</>}</View>}
 {!loaded?<Text style={s.note}>Wczytywanie…</Text>:picks.length===0?<View style={s.panel}><Text style={s.empty}>Nie masz jeszcze zakładów.</Text><Pressable onPress={()=>setTab("builder")} style={s.primary}><Text style={s.primaryText}>UTWÓRZ PIERWSZY KUPON</Text></Pressable></View>:<>{active.map(p=><View key={p.id} style={s.pickCard}><View style={s.sectionRow}><Text style={s.pickPlayer}>{p.player}</Text><Text style={s.live}>{p.status==="pending"?"W TRAKCIE":p.status.toUpperCase()}</Text></View><Text style={s.note}>{p.team||"—"} vs {p.opponent||"—"} · {p.direction} {p.line} {p.market}{p.odds?" · @"+p.odds:""}</Text><Text style={s.note}>{p.courtStatus==="on_court"?"● ZAWODNIK NA BOISKU":p.courtStatus==="bench"?"◌ ZAWODNIK NA ŁAWCE":"? STATUS NA BOISKU: BRAK DANYCH"} · {p.lastTrackedAt?"ESPN "+new Date(p.lastTrackedAt).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"OCZEKIWANIE NA DANE ESPN"}</Text><View style={s.sectionRow}><Text style={s.progress}>{p.current??"—"} / {p.line}</Text><Text style={s.note}>{p.projection!=null?"Tempo 48 min: "+p.projection+" · ":""}{p.current==null?"Brak aktualnych danych":(p.direction==="OVER"?(p.current>=p.line?"linia przekroczona":"brakuje "+(p.line-p.current).toFixed(1)):(p.current>p.line?"przekroczono o "+(p.current-p.line).toFixed(1):"zapas "+(p.line-p.current).toFixed(1)))}</Text></View>{p.current!=null&&<View style={s.progressTrack}><View style={[s.progressFill,{width:`${Math.min(100,p.current/p.line*100)}%`}]}/></View>}{currentId===p.id?<View style={s.twoCol}><TextInput value={currentValue} onChangeText={setCurrentValue} keyboardType="decimal-pad" placeholder="Aktualna statystyka" placeholderTextColor="#79698A" style={[s.input,{flex:1}]}/><Pressable onPress={()=>updateCurrent(p)} style={s.smallButton}><Text style={s.primaryText}>ZAPISZ</Text></Pressable></View>:<Pressable onPress={()=>{setCurrentId(p.id);setCurrentValue(p.current==null?"":String(p.current));}} style={s.smallButton}><Text style={s.primaryText}>AKTUALIZUJ RĘCZNIE</Text></Pressable>}<View style={s.twoCol}><Pressable onPress={()=>settle(p,"hit")}><Text style={s.actionLink}>WYGRANY</Text></Pressable><Pressable onPress={()=>settle(p,"miss")}><Text style={s.actionLink}>PRZEGRANY</Text></Pressable><Pressable onPress={()=>settle(p,"void")}><Text style={s.actionLink}>ZWROT</Text></Pressable><Pressable onPress={()=>deletePick(p)}><Text style={s.actionLink}>USUŃ</Text></Pressable></View></View>)}{history.length>0&&<><Text style={s.sectionTitle}>HISTORIA</Text>{history.map(p=><View key={p.id} style={s.historyRow}><View style={{flex:1,paddingRight:8}}><Text style={s.gameName}>{p.player} · {p.direction} {p.line} {p.market}</Text><Text style={s.muted}>{p.status.toUpperCase()}</Text></View><Pressable onPress={()=>deletePick(p)}><Text style={s.actionLink}>USUŃ</Text></Pressable></View>)}</>}</>}</>}
