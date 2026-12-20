@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "index.html"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
 
@@ -37,7 +38,7 @@ jobs:
         working-directory: mobile
         env:
           REPOSITORY_NAME: ${{ github.event.repository.name }}
-        run: npx expo export --platform web --base-url "/${REPOSITORY_NAME}/"
+        run: npx expo export --platform web
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
