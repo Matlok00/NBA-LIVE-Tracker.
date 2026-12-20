@@ -36,6 +36,9 @@
       "eas": {
         "projectId": "ffe64689-f86d-4e11-a69f-6531fbe0fabe"
       }
+    },
+    "experiments": {
+      "baseUrl": "/NBA-LIVE-Tracker."
     }
   }
 }
