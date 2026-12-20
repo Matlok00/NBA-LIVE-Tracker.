@@ -19,6 +19,14 @@
         "backgroundColor": "#100819"
       }
     },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "name": "NBA LIVE Tracker",
+      "shortName": "NBA Tracker",
+      "themeColor": "#100819",
+      "backgroundColor": "#100819"
+    },
     "plugins": [
       "expo-updates",
       "expo-image-picker",
